@@ -1,0 +1,58 @@
+/**
+ * Action-based routing. Actions are registered per HTTP method:
+ * GET for reads, POST for mutations.
+ */
+function Router_getActions() {
+  // Built lazily: top-level code in .gs files runs in file load order, so other files' functions may not exist yet.
+  return {
+    GET: {
+      'system.hello': SystemController_hello
+    },
+    POST: {}
+  };
+}
+
+function Router_handleGet(e) {
+  try {
+    var params = (e && e.parameter) || {};
+    return Router_dispatch(Router_getActions().GET, params.action, params);
+  } catch (error) {
+    return Response_fromError(error);
+  }
+}
+
+function Router_handlePost(e) {
+  try {
+    var request = Router_parseJsonBody(e);
+    return Router_dispatch(Router_getActions().POST, request.action, request.payload || {});
+  } catch (error) {
+    return Response_fromError(error);
+  }
+}
+
+function Router_parseJsonBody(e) {
+  var contents = e && e.postData && e.postData.contents;
+  if (!contents) {
+    throw new ApiError('BAD_REQUEST', 'Request body is empty');
+  }
+  var parsed;
+  try {
+    parsed = JSON.parse(contents);
+  } catch (parseError) {
+    throw new ApiError('BAD_REQUEST', 'Request body is not valid JSON');
+  }
+  if (typeof parsed !== 'object' || parsed === null) {
+    throw new ApiError('BAD_REQUEST', 'Request body must be a JSON object');
+  }
+  return parsed;
+}
+
+function Router_dispatch(actions, action, input) {
+  if (typeof action !== 'string' || !action) {
+    throw new ApiError('BAD_REQUEST', 'Missing action');
+  }
+  if (!Object.prototype.hasOwnProperty.call(actions, action)) {
+    throw new ApiError('UNKNOWN_ACTION', 'Unknown action: ' + action);
+  }
+  return Response_success(actions[action](input));
+}
