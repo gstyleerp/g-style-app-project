@@ -12,12 +12,38 @@ function Router_getActions() {
   };
 }
 
+/**
+ * Directory synchronization actions of the original Web App. They keep their names and return
+ * the original JSON (without the { success, data, error } envelope) for compatibility with Monitors.
+ */
+function Router_getLegacyGetActions() {
+  return {
+    getTimestamps: DirectoryController_getTimestamps,
+    getDirectoryData: DirectoryController_getDirectoryData,
+    getBatchData: DirectoryController_getBatchData,
+    getChangedData: DirectoryController_getChangedData
+  };
+}
+
 function Router_handleGet(e) {
   try {
     var params = (e && e.parameter) || {};
+    var legacyActions = Router_getLegacyGetActions();
+    var action = params.action || CONFIG.API.DEFAULT_GET_ACTION;
+    if (Object.prototype.hasOwnProperty.call(legacyActions, action)) {
+      return Router_dispatchLegacy(legacyActions[action], params);
+    }
     return Router_dispatch(Router_getActions().GET, params.action, params);
   } catch (error) {
     return Response_fromError(error);
+  }
+}
+
+function Router_dispatchLegacy(handler, params) {
+  try {
+    return Response_json(handler(params));
+  } catch (error) {
+    return Response_json({ status: 'error', message: error.toString() });
   }
 }
 

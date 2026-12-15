@@ -60,11 +60,34 @@ npm run deployments                 # список деплоев и их ID
 Чтобы переключиться на другой деплой: `npm run deployments`, скопируйте нужный ID и замените его в скрипте `deploy`.
 Новый деплой с новым URL создаётся только командой `npx clasp deploy -d "описание"` (без `--deploymentId`).
 
+- Все настройки бэкенда (ID таблицы, названия/ID листов, диапазоны, константы) хранятся в одном месте — `backend/src/Config.js` (объект `CONFIG`). Перед использованием таблицы укажите `CONFIG.SPREADSHEET.ID`.
 - `backend/.clasp.json` содержит `scriptId` (это конфигурация, не секрет).
 - Файл `~/.clasprc.json` с токенами **никогда не коммитится**.
 - Для работы clasp включите Apps Script API: https://script.google.com/home/usersettings
 - Web App: Execute as — *Me*, Who has access — *Anyone* (задано в `src/appsscript.json`).
   URL деплоя: `https://script.google.com/macros/s/<DEPLOYMENT_ID>/exec`.
+
+### Синхронизация справочников (API для Мониторов)
+
+Перенесено из старого скрипта (файл «08. WEB APP API СЕРВЕР СИНХРОНИЗАЦИИ СПРАВОЧНИКОВ» и зависимости). Для совместимости с текущими Мониторами эти действия сохранили старые имена и отдают **исходный JSON без обёртки** `{success, data, error}`:
+
+- `?action=getTimestamps[&Monitor_Type=...]` (действие по умолчанию, если `action` не указан)
+- `?action=getDirectoryData&directory=...[&Monitor_Type=...]`
+- `?action=getBatchData&directories=A|B|C[&Monitor_Type=...]`
+- `?action=getChangedData[&timestamps={"A":"метка","B":"метка"}][&Monitor_Type=...]` — новое действие: возвращает `{status:'success', items:{...}}` с данными только тех справочников, чья метка в реестре отличается от переданной клиентом (справочники, которых нет в `timestamps`, считаются изменёнными). Если ничего не изменилось — `items` пустой объект `{}`.
+
+Настройки (ID Установочной таблицы, листы, TTL и ключи кэша, триггер) — в `backend/src/Config.js`. Нужен доступ аккаунта-владельца деплоя к Установочной таблице; в манифесте включён расширенный сервис Sheets v4.
+
+### Ручные утилиты и триггер кэша
+
+`backend/src/Admin.js` — функции `Admin_*` для ручного запуска из редактора Apps Script (в Web App не доступны). CacheService хранит данные максимум 6 часов, поэтому для их прогрева есть триггер:
+
+- `Admin_createPreloadCacheTrigger` — создаёт (с заменой существующего) часовой триггер на `DirectoryService_preloadCache`;
+- `Admin_deletePreloadCacheTrigger` — удаляет его;
+- `Admin_inspectDirectoryCache` — выводит в лог (Execution log) содержимое кэша справочников: есть ли запись, размер, актуальность метки времени относительно реестра, число строк×столбцов и превью. Только чтение, кэш не меняет;
+- `Admin_diagnoseDirectories` — для каждой строки реестра проверяет доступность таблицы-источника и чтение диапазона; помогает найти причину ошибок вроде «Диапазон не найден».
+
+Интервал и обработчик заданы в `CONFIG.TRIGGERS.PRELOAD_CACHE`.
 
 ## Frontend
 

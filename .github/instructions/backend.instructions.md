@@ -27,6 +27,7 @@ Use a modular structure:
 - src/Code.js — doGet and doPost entry points.
 - src/Router.js — request dispatching.
 - src/Config.js — configuration.
+- src/Admin.js — manual utilities run from the Apps Script editor (`Admin_*`); never registered in the Router.
 - src/Controllers/ — request handlers.
 - src/Services/ — business logic.
 - src/Repositories/ — spreadsheet access.
@@ -35,6 +36,15 @@ Use a modular structure:
 Keep entry points minimal.
 
 Do not implement all application logic directly inside doGet() or doPost().
+
+### Configuration (`CONFIG`)
+
+All backend settings live in the single global `CONFIG` object in `src/Config.js`: spreadsheet ID, sheet names and IDs (gid), ranges, and any other constants and magic values.
+
+- When adding a new constant, ID, sheet name, range or similar setting, put it in `CONFIG` (in the appropriate section) instead of hardcoding it in other files.
+- Keep `CONFIG` as a frozen object with sections (`CONFIG.SPREADSHEET`, `CONFIG.SHEETS`, ...).
+- Read `CONFIG` only inside functions, never in top-level code of other files (file load order is not guaranteed).
+- Do not put secrets (such as the access key) in `CONFIG`.
 
 ## 3. Request Handling
 
