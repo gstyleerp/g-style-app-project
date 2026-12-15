@@ -4,7 +4,7 @@
   "scripts": {
     "login": "clasp login",
     "push": "clasp push",
-    "deploy": "clasp deploy --deploymentId AKfycbyAD7BbtPaza6DIAYf0IbAU-BHobMg_A0W-hnH3M8o16-vATG2Bxp8neVez4YX_QWlb",
+    "deploy": "clasp deploy --deploymentId AKfycbyAD7BbtPaza6DIAYf0IbAU-BHobMg_A0W-hnH3M8o16-vATG2Bxp8neVez4YX_QWlb --description V1_test",
     "deployments": "clasp list-deployments",
     "open": "clasp open-script"
   },

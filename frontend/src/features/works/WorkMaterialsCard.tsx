@@ -1,0 +1,16 @@
+import { BoxIcon } from "../../assets/icons";
+import { Card } from "../../components/ui/Card";
+import { SectionTitle } from "../../components/ui/SectionTitle";
+import { MaterialsList } from "../materials/MaterialsList";
+
+export function WorkMaterialsCard() {
+  return (
+    <Card>
+      <SectionTitle icon={<BoxIcon />}>Материалы</SectionTitle>
+      <div className="mb-3.5 text-[13px] leading-[1.4] text-[#b4c0d1]">
+        Списание материалов по данной работе
+      </div>
+      <MaterialsList kind="work" />
+    </Card>
+  );
+}

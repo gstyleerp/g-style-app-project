@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
 import { gasDevProxy } from "./vite.dev-proxy.ts";
+import { spaFallback404 } from "./vite.spa-fallback.ts";
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, ".", "");
@@ -14,6 +15,7 @@ export default defineConfig(({ mode }) => {
       react(),
       tailwindcss(),
       ...(env.GAS_DEV_URL ? [gasDevProxy(env.GAS_DEV_URL)] : []),
+      spaFallback404(base),
       VitePWA({
         registerType: "autoUpdate",
         includeAssets: ["favicon.svg"],
@@ -23,8 +25,8 @@ export default defineConfig(({ mode }) => {
           start_url: base,
           scope: base,
           display: "standalone",
-          background_color: "#ffffff",
-          theme_color: "#4f46e5",
+          background_color: "#090d14",
+          theme_color: "#090d14",
           icons: [
             {
               src: "favicon.svg",

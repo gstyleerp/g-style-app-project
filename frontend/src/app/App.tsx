@@ -1,10 +1,21 @@
-import { HelloCard } from "../features/system/HelloCard";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { AppLayout } from "../components/layout/AppLayout";
+import { AdvancePage } from "../features/advance/AdvancePage";
+import { HistoryPage } from "../features/history/HistoryPage";
+import { WorksPage } from "../features/works/WorksPage";
 
 export function App() {
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-6 p-6 text-center">
-      <h1 className="text-3xl font-bold text-indigo-600">Hello World</h1>
-      <HelloCard />
-    </main>
+    <BrowserRouter basename={import.meta.env.BASE_URL}>
+      <Routes>
+        <Route element={<AppLayout />}>
+          <Route index element={<Navigate to="/works" replace />} />
+          <Route path="works" element={<WorksPage />} />
+          <Route path="history" element={<HistoryPage />} />
+          <Route path="advance" element={<AdvancePage />} />
+          <Route path="*" element={<Navigate to="/works" replace />} />
+        </Route>
+      </Routes>
+    </BrowserRouter>
   );
 }

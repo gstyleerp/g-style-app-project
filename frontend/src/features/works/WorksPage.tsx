@@ -1,0 +1,114 @@
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useState } from "react";
+import { Controller, FormProvider, useForm } from "react-hook-form";
+import { PersonIcon } from "../../assets/icons";
+import { Button } from "../../components/ui/Button";
+import { Card } from "../../components/ui/Card";
+import { SectionTitle } from "../../components/ui/SectionTitle";
+import { readDraft, useSaveDraftOnUnmount } from "../../hooks/useFormDraft";
+import { useHistoryStore } from "../../store/useHistoryStore";
+import { useSessionStore } from "../../store/useSessionStore";
+import { useToastStore } from "../../store/useToastStore";
+import { formatDateTime, parseNumber } from "../../utils/format";
+import { createId } from "../../utils/id";
+import { summarizeMaterials } from "../materials/materialUtils";
+import { MonthlySummary } from "./MonthlySummary";
+import { PartnerPicker } from "./PartnerPicker";
+import { useVehicleIdentify } from "./useVehicleIdentify";
+import { useWorksStore } from "./useWorksStore";
+import { VehicleCard } from "./VehicleCard";
+import { WorkCard } from "./WorkCard";
+import { WorkMaterialsCard } from "./WorkMaterialsCard";
+import {
+  createWorksDefaults,
+  getWorksToast,
+  worksSchema,
+  type WorksFormValues,
+} from "./worksSchema";
+
+export function WorksPage() {
+  const notify = useToastStore((state) => state.notify);
+  const user = useSessionStore((state) => state.user);
+  const addWork = useHistoryStore((state) => state.addWork);
+  const { previousPartners, setPreviousPartners } = useWorksStore();
+  const [partnersOpen, setPartnersOpen] = useState(false);
+
+  const [defaultValues] = useState(() =>
+    readDraft("works", createWorksDefaults(previousPartners)),
+  );
+  const form = useForm<WorksFormValues>({
+    resolver: zodResolver(worksSchema),
+    defaultValues,
+  });
+  const vehicle = useVehicleIdentify(form);
+  useSaveDraftOnUnmount("works", form);
+
+  const resetForm = (partners: string[]) => {
+    vehicle.reset();
+    setPartnersOpen(false);
+    form.reset(createWorksDefaults(partners));
+  };
+
+  const onSubmit = (values: WorksFormValues) => {
+    const { date, time } = formatDateTime(new Date());
+    const { materialCount, kosyakAmount } = summarizeMaterials(values.materials);
+
+    setPreviousPartners(values.partners);
+    addWork({
+      id: createId(),
+      kind: "work",
+      date,
+      time,
+      employees: [user.lastName, ...values.partners],
+      workName: values.work,
+      hasKosyak: values.materials.some((material) => material.kosyak),
+      amount: parseNumber(values.workPrice),
+      model: values.model,
+      plate: values.plate.trim(),
+      vin: values.vin.trim(),
+      materialCount,
+      kosyakAmount,
+    });
+    resetForm(values.partners);
+    notify("Работа сохранена в прототипе");
+  };
+
+  return (
+    <section aria-label="Работы">
+      <MonthlySummary />
+      <FormProvider {...form}>
+        <form
+          noValidate
+          onSubmit={form.handleSubmit(onSubmit, (errors) =>
+            notify(getWorksToast(errors)),
+          )}
+        >
+          <VehicleCard vehicle={vehicle} />
+          <WorkCard />
+          <Card>
+            <SectionTitle icon={<PersonIcon />}>Напарник</SectionTitle>
+            <Controller
+              control={form.control}
+              name="partners"
+              render={({ field }) => (
+                <PartnerPicker
+                  value={field.value}
+                  onChange={field.onChange}
+                  open={partnersOpen}
+                  onOpenChange={setPartnersOpen}
+                />
+              )}
+            />
+          </Card>
+          <WorkMaterialsCard />
+          <div className="mt-1 grid grid-cols-2 gap-3">
+            <Button onClick={() => resetForm(previousPartners)}>Сбросить</Button>
+            <Button type="submit" variant="primary">
+              Сохранить
+            </Button>
+          </div>
+        </form>
+      </FormProvider>
+    </section>
+  );
+}

@@ -22,5 +22,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "vite.config.ts", "vite.dev-proxy.ts"]
+  "include": ["src", "vite.config.ts", "vite.dev-proxy.ts", "vite.spa-fallback.ts"]
 }

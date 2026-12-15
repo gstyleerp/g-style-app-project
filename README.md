@@ -100,6 +100,33 @@ npm run preview
 ```
 Адрес: http://localhost:5173/g-style-app-project/
 
+### Структура интерфейса
+
+Мобильный интерфейс перенесён с эскиза `GSTYLE_Mobile_Prototype_v11_cards.html` (React Router, `basename` = `VITE_APP_BASE_PATH`):
+
+| Маршрут | Экран |
+| --- | --- |
+| `/works` (по умолчанию) | Работы: автомобиль, работа, напарник, материалы |
+| `/history` | История работ и авансов |
+| `/advance` | Аванс (деньги и материалы) |
+
+```
+frontend/src/
+  app/                 App.tsx — роутер
+  assets/              icons/ (SVG-иконки как React-компоненты, currentColor), images/logo.png
+  components/layout/   AppLayout, TopBar, BottomNav, Toast
+  components/ui/       Card, FormField (+ красная ошибка под полем), TextInput, SelectField, Button …
+  features/            works, advance, history, materials (общий блок материалов)
+  mocks/               демо-данные из эскиза (автомобили, сотрудники, каталог, история)
+  store/               Zustand: история и итог за месяц, пользователь, тост
+  hooks/ utils/ types/
+```
+
+- Формы: React Hook Form + Zod (`zodResolver`). Ошибки показываются тостом (тексты эскиза) и красной подписью под полем.
+- Данные пока демонстрационные (в памяти), бэкенд к ним не подключён; пользователь в шапке и кнопка выхода — только визуал до подключения авторизации.
+- Цвета и размеры повторяют эскиз; для эскизного `@media (max-width:360px)` задан вариант Tailwind `narrow:` (стандартный `max-[360px]` строго «меньше»).
+- GitHub Pages: при сборке создаётся `404.html` (`vite.spa-fallback.ts`), который возвращает прямые ссылки на `/history`, `/advance` в SPA вместе с query и hash.
+
 ### Режимы и переменные окружения
 
 URL бэкенда берётся из gitignored-файлов режима (создайте их по образцу `.env.example`):
