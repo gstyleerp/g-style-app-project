@@ -3,10 +3,14 @@
  * Response shapes ({ status: 'success' | 'error', ... }) are kept as in the original Web App.
  */
 
+function DirectoryService_registryKey(filterMonitorType) {
+  return CONFIG.DIRECTORIES.CACHE.REGISTRY_KEY_PREFIX +
+    (filterMonitorType ? encodeURIComponent(filterMonitorType.toLowerCase().trim()) : 'ALL');
+}
+
 function DirectoryService_getTimestamps(filterMonitorType) {
   const cacheConfig = CONFIG.DIRECTORIES.CACHE;
-  const cacheKey = cacheConfig.REGISTRY_KEY_PREFIX +
-    (filterMonitorType ? encodeURIComponent(filterMonitorType.toLowerCase().trim()) : 'ALL');
+  const cacheKey = DirectoryService_registryKey(filterMonitorType);
   const cache = CacheService.getScriptCache();
   const cachedData = cache.get(cacheKey);
 
@@ -170,4 +174,25 @@ function DirectoryService_preloadCache() {
     }
   });
   Logger.log('Кэш всех справочников успешно прогрет.');
+}
+
+/** Адресная инвалидация ALL и типов Мониторов из действующих настроек справочников. */
+function DirectoryService_invalidateRegistry(ss, counts) {
+  const rows = DirectoryRepository_readRegistryRows(ss);
+  const directories = CONFIG.REGISTRATION.DIRECTORY_NAMES;
+  const names = new Set(counts.NM ? directories.materials : []);
+  if (counts.RP) names.add(directories.suppliers);
+  const keys = new Set([DirectoryService_registryKey()]);
+  rows.forEach(function(row) {
+    if (!names.has(String(row[0]).trim().toLowerCase())) return;
+    const types = row[6] || '';
+    if (!types) {
+      // Справочник без фильтра доступен всем известным типам Мониторов.
+      rows.forEach(function(r) {
+        String(r[6] || '').split(/,|\n|;/).filter(Boolean).forEach(addType);
+      });
+    } else String(types).split(/,|\n|;/).filter(Boolean).forEach(addType);
+  });
+  function addType(type) { keys.add(DirectoryService_registryKey(type)); }
+  CacheService.getScriptCache().removeAll(Array.from(keys));
 }

@@ -7,9 +7,9 @@ function DirectoryRepository_getSpreadsheet() {
 }
 
 /** Reads raw registry rows (display values) from the settings sheet. Returns [] when the registry is empty. */
-function DirectoryRepository_readRegistryRows() {
+function DirectoryRepository_readRegistryRows(spreadsheet) {
   const settings = CONFIG.SHEETS.DIRECTORY_SETTINGS;
-  const sheet = DirectoryRepository_getSpreadsheet().getSheetByName(settings.NAME);
+  const sheet = (spreadsheet || DirectoryRepository_getSpreadsheet()).getSheetByName(settings.NAME);
 
   if (!sheet) {
     throw new Error(`Лист "${settings.NAME}" не найден в Установочной таблице`);
@@ -27,6 +27,12 @@ function DirectoryRepository_readRegistryRows() {
   return sheet
     .getRange(startRow, startColumn, lastRow - startRow + 1, settings.REGISTRY_COLUMN_COUNT)
     .getDisplayValues();
+}
+
+function DirectoryRepository_touchSuppliers(ss) {
+  const server = CONFIG.REGISTRATION.SERVER;
+  ss.getSheetByName(server.registries.RP.sheet).getRange(server.supplierTimestampCell)
+    .setValue(new Date()).setNumberFormat('dd.MM.yyyy H:mm:ss');
 }
 
 /** Reads display values of an A1 range from the given table. Falls back to the central table. */

@@ -50,6 +50,15 @@ function Router_dispatchLegacy(handler, params) {
 function Router_handlePost(e) {
   try {
     var request = Router_parseJsonBody(e);
+    // Monitor clients send a top-level token and expect a raw status response.
+    var actions = {
+      [CONFIG.REGISTRATION.SERVER.action]: RegistrationController_registerWarehouse,
+      [CONFIG.REGISTRATION.DELETE.action]: RegistrationController_deleteWarehouseOperations
+    };
+    if (Object.prototype.hasOwnProperty.call(request, 'token') ||
+        (typeof request.action === 'string' && Object.prototype.hasOwnProperty.call(actions, request.action))) {
+      return RegistrationController_dispatch(request, actions);
+    }
     return Router_dispatch(Router_getActions().POST, request.action, request.payload || {});
   } catch (error) {
     return Response_fromError(error);
@@ -67,7 +76,7 @@ function Router_parseJsonBody(e) {
   } catch (parseError) {
     throw new ApiError('BAD_REQUEST', 'Request body is not valid JSON');
   }
-  if (typeof parsed !== 'object' || parsed === null) {
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
     throw new ApiError('BAD_REQUEST', 'Request body must be a JSON object');
   }
   return parsed;
