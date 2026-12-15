@@ -17,9 +17,9 @@ export function SelectField({
     <div className="relative">
       <select
         className={cx(
-          "h-11 w-full max-w-full min-w-0 appearance-none rounded-[10px] border border-field-line bg-field pr-[26px] pl-3 text-[14px] text-[#b9c4d4] outline-none",
+          "h-11 w-full max-w-full min-w-0 appearance-none rounded-[10px] border border-field-line bg-field pr-6.5 pl-3 text-sm/[normal] text-[#b9c4d4] outline-none",
           "focus:border-[#5b6f8e] focus:shadow-[0_0_0_3px_rgba(91,111,142,.16)]",
-          "disabled:cursor-not-allowed disabled:opacity-[.48]",
+          "disabled:cursor-not-allowed disabled:opacity-48",
           className,
         )}
         {...props}

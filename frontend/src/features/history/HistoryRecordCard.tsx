@@ -8,7 +8,7 @@ interface HistoryRecordCardProps {
 
 function Detail({ label, value }: { label: string; value: string }) {
   return (
-    <p className="m-0 [overflow-wrap:anywhere]">
+    <p className="m-0 wrap-anywhere">
       <strong className="font-semibold">{label}: </strong>
       {value}
     </p>
@@ -31,10 +31,10 @@ export function HistoryRecordCard({ record }: HistoryRecordCardProps) {
 
   return (
     <article
-      className={`${cardSurface} grid min-w-0 gap-2 p-3.5 text-[13px] leading-[1.45] narrow:gap-1.5 narrow:p-[11px]`}
+      className={`${cardSurface} grid min-w-0 gap-2 p-3.5 text-[13px] leading-[1.45] narrow:gap-1.5 narrow:p-2.75`}
     >
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2.5 narrow:gap-1.5">
-        <h2 className="m-0 min-w-0 text-[13px] leading-[1.45] font-semibold text-accent [overflow-wrap:anywhere] narrow:text-xs">
+        <h2 className="m-0 min-w-0 text-[13px] leading-[1.45] font-semibold text-accent wrap-anywhere narrow:text-xs">
           {title}
           {!isAdvance && record.vin && (
             <span className="block">VIN Cod {record.vin}</span>
@@ -47,9 +47,7 @@ export function HistoryRecordCard({ record }: HistoryRecordCardProps) {
           {record.date} {record.time}
         </time>
       </div>
-      <p className="m-0 [overflow-wrap:anywhere]">
-        {record.employees.join(" / ")}
-      </p>
+      <p className="m-0 wrap-anywhere">{record.employees.join(" / ")}</p>
       {!isAdvance && (
         <>
           <Detail label="Работа" value={`${record.workName}${countText}`} />

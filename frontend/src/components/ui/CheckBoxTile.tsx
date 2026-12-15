@@ -13,7 +13,7 @@ export function CheckBoxTile(props: CheckBoxTileProps) {
         className="peer absolute inset-0 m-0 size-full cursor-pointer opacity-0"
         {...props}
       />
-      <span className="pointer-events-none invisible h-[15px] w-[9px] border-r-[2.5px] border-b-[2.5px] border-[#121212] [transform:rotate(45deg)_translate(-1px,-2px)] peer-checked:visible" />
+      <span className="pointer-events-none invisible h-3.75 w-2.25 border-r-[2.5px] border-b-[2.5px] border-[#121212] [transform:rotate(45deg)_translate(-1px,-2px)] peer-checked:visible" />
     </label>
   );
 }

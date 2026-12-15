@@ -69,7 +69,7 @@ export function VehicleCard({ vehicle }: VehicleCardProps) {
       <SectionTitle icon={<CarIcon />}>Автомобиль</SectionTitle>
       <div
         ref={pickersRef}
-        className="mb-[11px] grid grid-cols-[minmax(0,.85fr)_minmax(0,1.35fr)] gap-2"
+        className="mb-2.75 grid grid-cols-[minmax(0,.85fr)_minmax(0,1.35fr)] gap-2"
       >
         <FormField flush label="Гос №" htmlFor="plate">
           <VehiclePicker

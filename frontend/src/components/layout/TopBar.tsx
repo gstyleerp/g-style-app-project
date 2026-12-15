@@ -7,15 +7,15 @@ export function TopBar() {
   const user = useSessionStore((state) => state.user);
 
   return (
-    <header className="mb-3.5 flex min-h-[50px] items-center justify-between gap-3 border-b border-accent px-0.5 pt-0.5 pb-2.5">
+    <header className="mb-3.5 flex min-h-12.5 items-center justify-between gap-3 border-b border-accent px-0.5 pt-0.5 pb-2.5">
       <div className="flex items-center gap-2">
         <img
           src={logo}
           alt="G-STYLE MD"
-          className="h-[29px] w-[122px] object-contain narrow:w-[105px]"
+          className="h-7.25 w-30.5 object-contain narrow:w-26.25"
         />
       </div>
-      <div className="flex max-w-[55%] items-center gap-2 overflow-hidden rounded-[13px] border border-[#1c2736] bg-[#121a26] px-2.5 py-2 text-[13px] font-normal whitespace-nowrap shadow-card narrow:px-2 narrow:py-[7px] narrow:text-xs">
+      <div className="flex max-w-[55%] items-center gap-2 overflow-hidden rounded-[13px] border border-[#1c2736] bg-[#121a26] px-2.5 py-2 text-[13px] font-normal whitespace-nowrap shadow-card narrow:px-2 narrow:py-1.75 narrow:text-xs">
         <span className="overflow-hidden text-ellipsis">
           {user.firstName} {user.lastName}
         </span>

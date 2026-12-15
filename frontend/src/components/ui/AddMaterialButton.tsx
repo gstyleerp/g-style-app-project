@@ -14,7 +14,7 @@ export function AddMaterialButton({
       )}
       {...props}
     >
-      <span className="mr-[5px] align-[-2px] text-[19px]">＋</span>
+      <span className="mr-1.25 align-[-2px] text-[19px]">＋</span>
       Добавить материал
     </button>
   );

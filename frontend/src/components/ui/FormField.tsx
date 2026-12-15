@@ -27,7 +27,7 @@ export function FormField({
     <div
       className={cx(
         "min-w-0",
-        flush ? "mb-0" : "mb-[11px] last:mb-0",
+        flush ? "mb-0" : "mb-2.75 last:mb-0",
         className,
       )}
     >
@@ -35,7 +35,7 @@ export function FormField({
         <label
           htmlFor={htmlFor}
           className={cx(
-            "mb-[5px] block font-normal text-[#dce4ef]",
+            "mb-1.25 block font-normal text-[#dce4ef]",
             compactLabel ? "text-xs narrow:text-[11px]" : "text-[13px]",
           )}
         >

@@ -18,12 +18,12 @@ export function SectionTitle({
   return (
     <h2
       className={cx(
-        "flex min-h-[30px] items-center gap-2.5 text-[17px] leading-[1.35] font-normal",
+        "flex min-h-7.5 items-center gap-2.5 text-[17px] leading-[1.35] font-normal",
         compact ? "m-0 min-w-0" : "mb-3.5",
         className,
       )}
     >
-      <IconBox className="size-[26px] text-accent">{icon}</IconBox>
+      <IconBox className="size-6.5 text-accent">{icon}</IconBox>
       {children}
     </h2>
   );

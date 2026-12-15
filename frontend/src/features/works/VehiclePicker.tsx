@@ -45,7 +45,7 @@ export function VehiclePicker({
         aria-expanded={open}
         aria-controls={listId}
         onClick={onToggle}
-        className="group absolute top-px right-px h-[42px] w-8 cursor-pointer rounded-r-[9px] border-l border-line-soft bg-field"
+        className="group absolute top-px right-px h-10.5 w-8 cursor-pointer rounded-r-[9px] border-l border-line-soft bg-field"
       >
         <Chevron className="right-3!" />
       </button>
@@ -54,7 +54,7 @@ export function VehiclePicker({
           id={listId}
           role="listbox"
           className={cx(
-            "absolute top-[calc(100%+5px)] z-[25] w-max max-w-[calc(100vw-28px)] min-w-full rounded-[10px] border border-line bg-panel p-1 shadow-[0_8px_22px_#0009]",
+            "absolute top-[calc(100%+5px)] z-25 w-max max-w-[calc(100vw-28px)] min-w-full rounded-[10px] border border-line bg-panel p-1 shadow-[0_8px_22px_#0009]",
             align === "right" ? "right-0" : "left-0",
           )}
         >

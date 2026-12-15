@@ -39,11 +39,11 @@ export function MaterialItem({ index, kind, onRemove }: MaterialItemProps) {
 
   return (
     <div className="relative mb-2.5 rounded-[11px] border border-field-line bg-[rgba(18,27,40,.9)] p-2.5">
-      <div className="mb-2 flex min-h-[34px] items-center justify-between gap-2">
+      <div className="mb-2 flex min-h-8.5 items-center justify-between gap-2">
         <div className="text-xs leading-[1.2] text-[#d8e1ed]">
           Материал {index + 1}
         </div>
-        <div className="flex items-center gap-[9px]">
+        <div className="flex items-center gap-2.25">
           {!isAdvance && (
             <div className="flex items-center gap-2 text-xs text-[#aebbd0]">
               <span>Косяк</span>
@@ -57,7 +57,7 @@ export function MaterialItem({ index, kind, onRemove }: MaterialItemProps) {
             type="button"
             aria-label="Удалить материал"
             onClick={onRemove}
-            className="size-[30px] cursor-pointer rounded-lg border border-field-line bg-[#121b27] text-[22px] leading-none text-danger"
+            className="size-7.5 cursor-pointer rounded-lg border border-field-line bg-[#121b27] text-[22px] leading-none text-danger"
           >
             ×
           </button>
@@ -135,7 +135,7 @@ export function MaterialItem({ index, kind, onRemove }: MaterialItemProps) {
               <TextInput
                 id={`${uid}-price`}
                 readOnly
-                className="px-[5px]!"
+                className="px-1.25!"
                 value={selected ? formatNumber(selected.price) : ""}
               />
             </FormField>
@@ -143,7 +143,7 @@ export function MaterialItem({ index, kind, onRemove }: MaterialItemProps) {
               <TextInput
                 id={`${uid}-total`}
                 readOnly
-                className="px-[5px]!"
+                className="px-1.25!"
                 value={total !== null ? formatNumber(total) : ""}
               />
             </FormField>
