@@ -37,5 +37,5 @@ function DirectoryController_getChangedData(params) {
       return { status: 'error', message: 'Параметр "timestamps" должен быть JSON-объектом {"справочник": "метка"}' };
     }
   }
-  return DirectoryService_getChangedData(knownTimestamps, DirectoryController_getMonitorType(params));
+  return DirectoryService_getChangedData(knownTimestamps);
 }

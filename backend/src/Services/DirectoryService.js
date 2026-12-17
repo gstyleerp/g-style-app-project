@@ -142,22 +142,53 @@ function DirectoryService_getBatchData(directoriesParam, monitorType) {
 }
 
 /**
- * Returns data of the directories whose registry timestamp differs from the one known by the client
- * (directories missing in knownTimestamps count as changed). An empty `items` object means nothing changed.
- * @param {Object<string, string>} knownTimestamps Directory name -> timestamp stored by the client.
+ * The mobile client tracks English IDs, but the registry and cache use source names.
+ * Read each changed source once, even if it supplies multiple mobile directories.
+ * @param {Object<string, string>} knownTimestamps Mobile ID -> timestamp stored by the client.
  */
-function DirectoryService_getChangedData(knownTimestamps, monitorType) {
-  const known = knownTimestamps || {};
-  const registry = DirectoryService_getTimestamps(monitorType);
+function DirectoryService_getChangedData(knownTimestamps = {}) {
+  const { MONITOR_TYPE, SCHEMAS } = CONFIG.DIRECTORIES.CHANGED_DATA;
+  const registry = DirectoryService_getTimestamps(MONITOR_TYPE);
   const items = {};
+  const idsBySource = new Map();
+  for (const id of Object.keys(SCHEMAS)) {
+    const source = DirectoryMapperService_normalize(SCHEMAS[id].SOURCE);
+    if (!idsBySource.has(source)) idsBySource.set(source, []);
+    idsBySource.get(source).push(id);
+  }
 
   registry.timestamps.forEach(item => {
-    const knownTimestamp = known[item.directory];
-    if (knownTimestamp !== undefined && String(knownTimestamp).trim() === item.timestamp) return;
-    items[item.directory] = DirectoryService_getDirectoryData(item.directory, monitorType);
+    const ids = idsBySource.get(DirectoryMapperService_normalize(item.directory));
+    if (!ids || ids.every(id => knownTimestamps[id] !== undefined &&
+      String(knownTimestamps[id]).trim() === item.timestamp)) return;
+
+    const result = DirectoryService_readMobileSource(item, MONITOR_TYPE, SCHEMAS[ids[0]].FIXED_RANGE);
+    Object.assign(items, DirectoryMapperService_mapSource(result, ids, SCHEMAS));
   });
 
   return { status: 'success', items: items };
+}
+
+/** Reuse the shared cache only when it represents the requested range. */
+function DirectoryService_readMobileSource(item, monitorType, fixedRange) {
+  if (!fixedRange || !item.range) return DirectoryService_getDirectoryData(item.directory, monitorType);
+
+  const prefixEnd = item.range.lastIndexOf('!') + 1;
+  const address = item.range.slice(prefixEnd).replace(/\$/g, '').toUpperCase();
+  if (address === fixedRange) return DirectoryService_getDirectoryData(item.directory, monitorType);
+
+  // Keep the registered source sheet, but never overwrite its legacy cache with the mobile subset.
+  const range = item.range.slice(0, prefixEnd) + fixedRange;
+  return {
+    status: 'success',
+    directory: item.directory,
+    timestamp: item.timestamp,
+    range,
+    targetSheet: item.targetSheet,
+    startCell: item.startCell,
+    monitorType: item.monitorType,
+    data: DirectoryRepository_readRange(item.tableId, range)
+  };
 }
 
 /**

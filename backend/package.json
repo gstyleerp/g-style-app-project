@@ -2,7 +2,7 @@
   "name": "backend",
   "version": "1.0.0",
   "scripts": {
-    "test": "node --test test/registration.test.cjs",
+    "test": "node --test",
     "login": "clasp login",
     "push": "clasp push",
     "deploy": "clasp deploy --deploymentId AKfycbyAD7BbtPaza6DIAYf0IbAU-BHobMg_A0W-hnH3M8o16-vATG2Bxp8neVez4YX_QWlb --description V1_test",
