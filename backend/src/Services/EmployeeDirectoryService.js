@@ -28,9 +28,11 @@ function EmployeeDirectoryService_getConfig() {
  * Selects the columns assigned to the requested Monitor type.
  * Headers and data follow the order of the ranges from the coordinate array.
  * @param {string} requestedMonitorType Monitor type from the Web App request.
+ * @param {Object} [registryEntry] Row already selected by the mobile directory key.
+ * @param {number} [dataStartRow] First source row to consider before filtering by status.
  * @returns {Object} Directory record for the response, or an error record.
  */
-function EmployeeDirectoryService_getData(requestedMonitorType) {
+function EmployeeDirectoryService_getData(requestedMonitorType, registryEntry, dataStartRow) {
   const config = EmployeeDirectoryService_getConfig();
   const directory = config.SOURCE_SHEET;
   const monitorType = String(requestedMonitorType ?? '').trim().toLowerCase();
@@ -40,7 +42,7 @@ function EmployeeDirectoryService_getData(requestedMonitorType) {
   }
 
   try {
-    const entries = DirectoryService_getTimestamps(null).timestamps.filter(
+    const entries = registryEntry ? [registryEntry] : DirectoryService_getTimestamps(null).timestamps.filter(
       item => item.directory.toLowerCase().trim() === directory.toLowerCase()
     );
     if (entries.length !== 1) {
@@ -86,11 +88,14 @@ function EmployeeDirectoryService_getData(requestedMonitorType) {
     // so a previously cached list cannot hide a removed or broken setting.
     const cacheConfig = CONFIG.DIRECTORIES.CACHE;
     const cache = CacheService.getScriptCache();
-    const cacheKey = cacheConfig.EMPLOYEE_KEY_PREFIX + encodeURIComponent(monitorType);
+    const firstDataRow = dataStartRow ?? (config.HEADER_ROW + 1);
+    const cacheKey = cacheConfig.EMPLOYEE_KEY_PREFIX + encodeURIComponent(monitorType) +
+      (dataStartRow ? ':row' + firstDataRow : '');
     const cachedText = cache.get(cacheKey);
     if (cachedText) {
       const cached = JSON.parse(cachedText);
-      if (cached.timestamp === entry.timestamp && cached.range === descriptor &&
+      if ((!dataStartRow || cached.sourceRows) &&
+          cached.directory === entry.directory && cached.timestamp === entry.timestamp && cached.range === descriptor &&
           cached.targetSheet === entry.targetSheet && cached.startCell === entry.startCell &&
           cached.monitorType === entry.monitorType && cached.headers?.length === selectedHeaders.length &&
           selectedHeaders.every((header, index) => cached.headers[index] === header)) {
@@ -98,7 +103,6 @@ function EmployeeDirectoryService_getData(requestedMonitorType) {
       }
     }
 
-    const firstDataRow = config.HEADER_ROW + 1;
     // Reading starts at the first array row so that ranges also work on a sheet
     // that has headers only. Headers are dropped during filtering.
     const addresses = plan.ranges.map(range =>
@@ -137,6 +141,8 @@ function EmployeeDirectoryService_getData(requestedMonitorType) {
       headers: selectedHeaders,
       data: []
     };
+    // Preserve sheet row numbers for mobile validation errors after filtering employees.
+    if (dataStartRow) result.sourceRows = [];
     const statusRows = blocks[statusBlock];
     for (let rowIndex = firstDataRow - config.SOURCE_START_ROW; rowIndex < statusRows.length; rowIndex++) {
       if (statusRows[rowIndex]?.[statusOffset] !== config.FILTER_KEY) continue;
@@ -150,6 +156,7 @@ function EmployeeDirectoryService_getData(requestedMonitorType) {
         }
       });
       result.data.push(selected);
+      if (dataStartRow) result.sourceRows.push(config.SOURCE_START_ROW + rowIndex);
     }
 
     try {

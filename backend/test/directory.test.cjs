@@ -8,18 +8,46 @@ const src = path.join(__dirname, '../src');
 const scripts = fs.readdirSync(src, { recursive: true }).filter(name => name.endsWith('.js'))
   .map(name => new vm.Script(fs.readFileSync(path.join(src, name), 'utf8'), { filename: name }));
 
+const displayStamp = '18.12.2026 12:30:00';
+const utcStamp = '2026-12-18T10:30:00.000Z';
 const mobile = 'МОБИЛЬНЫЙ';
 const basic = 'БАЗОВЫЕ СПРАВОЧНИКИ';
-const positions = ['Должность', 'Зона хранения'];
-const groups = ['Название', '№ столбца в Материалах'];
-const title = 'ГРУППЫ РАБОТ и УСЛУГИ';
+const keysByName = {
+  'СОТРУДНИКИ': 'directoryEmployees',
+  'Материалы по работам': 'directoryMaterials',
+  'МАТРИЦА НАВЫКОВ': 'directorySkillsMatrix',
+  'МАРКА, МОДЕЛЬ': 'directoryCarModels',
+  VIN: 'directoryVin',
+  'МОЙКА': 'directoryCarWash',
+  'ОТКРЫТЫЕ ЗАКАЗ-НАРЯДЫ': 'directoryOpenOrders',
+  'СКЛАДСКИЕ ОСТАТКИ': 'directoryStock',
+  [basic]: 'directoryPositionsStorage',
+  'ЕДИНЫЙ РЕЕСТР': 'registryUnified',
+  'РЕЕСТР ДВИЖЕНИЯ МАТЕРИАЛОВ': 'registryMaterialMovements'
+};
 const washHeaders = [['МОЙКА', '', ''], ['Работы', '', 'Лимит']];
 
 // Exercise the real GET route, registry filtering, employee selection and cache serialization.
-function fixture(sources, types = {}, washRange = "'Мойка'!G2:I11", extraRanges = {}) {
+function fixture(sources, types = {}, options = {}) {
+  const { washRange = "'Мойка'!G2:I11", extraRanges = {}, keys = keysByName, oldEmployees = false } = options;
   const cache = new Map();
   const reads = [];
   const ctx = vm.createContext({
+    Utilities: {
+      parseDate(local, zone, pattern) {
+        assert.equal(zone, 'Europe/Chisinau');
+        assert.equal(pattern, 'yyyy-MM-dd HH:mm:ss.SSS');
+        const offset = local.startsWith('2026-07') ? '+03:00' : '+02:00';
+        return new Date(local.replace(' ', 'T') + offset);
+      },
+      formatDate(date, zone) {
+        const fmt = new Intl.DateTimeFormat('sv-SE', {
+          timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
+          hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+        });
+        return fmt.format(date) + date.toISOString().slice(19, 23);
+      }
+    },
     CacheService: { getScriptCache: () => ({ get: key => cache.get(key), put: (key, value) => cache.set(key, value) }) },
     ContentService: {
       MimeType: { JSON: 'json' },
@@ -27,18 +55,33 @@ function fixture(sources, types = {}, washRange = "'Мойка'!G2:I11", extraRa
     }
   });
   scripts.forEach(script => script.runInContext(ctx));
-  ctx.DirectoryRepository_readRegistryRows = () => Object.keys(sources).map(name =>
-    [name, 't1', 'book', name === 'МОЙКА' ? washRange : name, 'target', 'A4', types[name] ?? mobile]);
+  const registry = Object.keys(sources).map(name => {
+    const range = name === 'МОЙКА' ? washRange : options.ranges?.[name] ?? `'${name}'!A4:Z`;
+    return [name, keys[name] ?? '', options.stamps?.[name] ?? displayStamp, 'book', range, 'target', 'A4', types[name] ?? mobile];
+  });
   ctx.DirectoryRepository_readRange = (_, range) => {
-    reads.push(range);
-    if (range === washRange) return sources['МОЙКА'];
-    return extraRanges[range] ?? sources[range];
+    const name = registry.find(row => row[4] === range)?.[0];
+    reads.push(name && name !== 'МОЙКА' ? name : range);
+    return extraRanges[range] ?? sources[name];
   };
-  ctx.DirectoryRepository_getSpreadsheet = () => ({ getId: () => 'book' });
-  const headers = ['Имя', 'Gmail', 'Доступ', 'Токен', 'Должность', 'Объём', 'Списание', 'Дни',
+  ctx.DirectoryRepository_getSpreadsheet = () => ({
+    getId: () => 'book',
+    getSpreadsheetTimeZone: () => 'Europe/Chisinau',
+    getSheetByName: () => ({
+      getLastRow: () => registry.length + 3,
+      getRange: (...args) => {
+        if (args[0] === 'A4') return { getRow: () => 4, getColumn: () => 1 };
+        assert.deepEqual(args, [4, 1, registry.length, 8]);
+        return { getDisplayValues: () => registry };
+      }
+    })
+  });
+  const headers = ['Имя', 'Gmail', 'Доступ', 'Токен', 'Объём', 'Списание', 'Дни',
     'Статус', 'Лимиты', 'Лимит', 'Накоплено'];
+  if (oldEmployees) headers.splice(4, 0, 'Должность');
+  const descriptor = oldEmployees ? '{A4:L}, фильтр{I4:I;"Работает"}' : '{A4:K}, фильтр{H4:H;"Работает"}';
   ctx.DirectoryRepository_batchGetValues = (_, ranges) => {
-    if (ranges.length === 2) return [[[mobile, '{A4:L}, фильтр{I4:I;"Работает"}']], [headers]];
+    if (ranges.length === 2) return [[[mobile, descriptor]], [headers]];
     reads.push('СОТРУДНИКИ');
     return [[headers, ...sources['СОТРУДНИКИ']]];
   };
@@ -46,53 +89,115 @@ function fixture(sources, types = {}, washRange = "'Мойка'!G2:I11", extraRa
   return { get, reads, cache, changed: params => get('getChangedData', params) };
 }
 
-test('mobile snapshot uses all ten schemas, filters employees and never loads registries', () => {
+test('mobile snapshot uses all eight schemas, filters employees and never loads registries', () => {
   const columns = count => Array.from({ length: count }, (_, i) => String(i + 1));
-  const employee = columns(12);
-  employee[3] = 'test-token';
-  employee[8] = 'Работает';
+  const employee = ['Иван', 'user@example.com', ' TRUE ', 'test-token', 'ЛОЖЬ', 'да', '30',
+    'Работает', '0', '1 250,005', '-1.235'];
   const { changed, reads } = fixture({
-    'СОТРУДНИКИ': [columns(12), employee],
-    'Материалы по работам': [columns(8)],
-    'МАТРИЦА НАВЫКОВ': [columns(9)],
-    'МАРКА, МОДЕЛЬ': [['Марка, модель'], columns(1)],
-    VIN: [columns(3)],
+    'СОТРУДНИКИ': [['employee', 'gmail'], employee, columns(11)],
+    'Материалы по работам': [['ServiceGroup', 'materialName'], [...columns(4), '5,10', '6.5', '7,456', 'Нет']],
+    'МАТРИЦА НАВЫКОВ': [['masterWriteOff', 'defectEnabled'],
+      ['1', 'FaLsE', '3', '4', '5', '25%', '7', '8', '9,5 %']],
+    'МАРКА, МОДЕЛЬ': [['carBrandModel'], columns(1)],
+    VIN: [['Номер', 'VIN', 'Марка'], ['plateNumber', 'vin', 'carBrandModel'], columns(3)],
     'МОЙКА': [...washHeaders, ['1', '', '2']],
-    [basic]: [['', '', '', title], [...positions, '', ...groups], [], ['Директор', 'Склад', '', 'Шумка', '25']],
-    'ОТКРЫТЫЕ ЗАКАЗ-НАРЯДЫ': [columns(4)],
-    'СКЛАДСКИЕ ОСТАТКИ': [columns(15)],
+    [basic]: [['Директор', 'Склад']],
+    'ОТКРЫТЫЕ ЗАКАЗ-НАРЯДЫ': [['Заказ', 'Номер', 'VIN'], ['orderNumber', 'plateNumber', 'vin'], columns(4)],
+    'СКЛАДСКИЕ ОСТАТКИ': [['Дата прихода'], ['receiptDate'], ['18.12.2026', '0002', ...columns(15).slice(2)]],
     'ЕДИНЫЙ РЕЕСТР': [], 'РЕЕСТР ДВИЖЕНИЯ МАТЕРИАЛОВ': [], 'Другой': []
-  });
+  }, {}, { ranges: {
+    'МАРКА, МОДЕЛЬ': "'Модели'!A3:A",
+    VIN: "'VIN'!A2:C",
+    'ОТКРЫТЫЕ ЗАКАЗ-НАРЯДЫ': "'Заказы'!B2:E"
+  } });
   const expected = {
-    directoryEmployees: 'name gmail accessEnabled accessToken position showWorkVolume writeOffMaterials historyDays status bufferLimitsEnabled bufferLimit bufferAccumulated',
-    directoryMaterials: 'workGroups name itemType writeOffType minStock maxStock soundproofingRetail useBuffer',
-    directorySkills: 'masterWriteOff defectEnabled workGroup work employee skillPercent washerPay washMaterialsCost plannedMarginPercent',
-    directoryCarModels: 'makeModel',
-    directoryVin: 'plateNumber vin makeModel',
-    directoryCarWash: 'works orderLimit',
-    directoryPositionsStorage: 'position storageZone',
-    directoryWorkGroups: 'name materialColumn',
-    directoryOpenOrders: 'orderNumber plateNumber vin washWorks',
-    directoryStock: 'receiptDate lastRecordId name supplier rollNumber purchasedQty purchasedCost price comment writtenOffQty writtenOffCost stockQty stockCost storageZone master'
+    directoryEmployees: 'employee gmail accessEnabled accessToken showWorkVolume materialWriteOff historyDays status bufferLimitsEnabled bufferLimit bufferAccumulated',
+    directoryMaterials: 'ServiceGroup materialName TMCType writeOffType minStockLimit maxStockLimit soundproofingRetail useBuffer',
+    directorySkillsMatrix: 'masterWriteOff defectEnabled ServiceGroup Services employee skillPercent carWasherSalary carWashMaterialsCost plannedCarWashMargin',
+    directoryCarModels: 'carBrandModel',
+    directoryVin: 'plateNumber vin carBrandModel',
+    directoryCarWash: 'carWashRequiredService orderLimit',
+    directoryOpenOrders: 'orderNumber plateNumber vin carWashRequiredService',
+    directoryStock: 'receiptDate lastRecordId materialName supplier NR purchasedQty purchasedCost price comment writtenOffQty writtenOffCost stockQty stockCost storageZone master'
+  };
+  const expectedValues = {
+    directoryEmployees: ['Иван', 'user@example.com', true, 'test-token', false, true, 30, 'Работает', false, 1250.01, -1.24],
+    directoryMaterials: ['1', '2', '3', '4', 5.1, 6.5, 7.46, false],
+    directorySkillsMatrix: [true, false, '3', '4', '5', 0.25, 7, 8, 0.095],
+    directoryCarModels: ['1'],
+    directoryVin: ['1', '2', '3'],
+    directoryCarWash: ['1', 2],
+    directoryOpenOrders: [1, '2', '3', '4'],
+    directoryStock: ['2026-12-18', '0002', '3', '4', 5, 6, 7, 8, '9', 10, 11, 12, 13, '14', '15']
   };
   const response = changed();
+  assert.equal(response.items.directoryEmployees.sourceRows, undefined);
   assert.equal(response.status, 'success');
   assert.deepEqual(Object.keys(response.items).sort(), Object.keys(expected).sort());
   for (const [id, fields] of Object.entries(expected)) {
     const item = response.items[id];
     assert.equal(item.status, 'success', item.message);
-    assert.equal(item.timestamp, 't1');
+    assert.equal(item.timestamp, utcStamp);
     assert.equal(item.data.length, 1);
     const keys = fields.split(' ');
     assert.deepEqual(Object.keys(item.data[0]), keys);
-    const values = {
-      directoryEmployees: employee, directoryPositionsStorage: ['Директор', 'Склад'], directoryWorkGroups: ['Шумка', '25']
-    };
-    assert.deepEqual(Object.values(item.data[0]), values[id] ?? columns(keys.length));
+    assert.deepEqual(Object.values(item.data[0]), expectedValues[id]);
   }
-  assert.equal(response.items.directoryEmployees.headers[8], 'Статус');
+  assert.equal(response.items.directoryEmployees.headers[7], 'Статус');
   assert.deepEqual(changed({ Monitor_Type: 'СКЛАД' }), response);
-  assert.equal(reads.length, 9);
+  assert.equal(reads.length, 8);
+});
+
+test('mobile rows use absolute sheet coordinates, not header text or the first nonempty row', () => {
+  const record = ['ABC', 'VIN', 'Model'];
+  for (const [range, prefix] of [
+    ['A:C', [[], ['Номер', 'VIN'], ['plateNumber', 'vin']]],
+    ["'VIN 2'!$A$2:$C$90", [['Номер', 'VIN'], ['plateNumber', 'vin']]],
+    ['A3:C', [['plateNumber', 'vin']]],
+    ['A4:C', []],
+    ['A5:C', []]
+  ]) {
+    const rows = [...prefix, record];
+    const { get, changed } = fixture({ VIN: rows }, {}, { ranges: { VIN: range } });
+    assert.deepEqual(changed().items.directoryVin.data, [
+      { plateNumber: 'ABC', vin: 'VIN', carBrandModel: 'Model' }
+    ], range);
+    assert.deepEqual(get('getDirectoryData', { directory: 'VIN' }).data, rows);
+  }
+});
+
+test('only directorySkillsMatrix selects the skills range and its timestamp', () => {
+  const { changed, reads } = fixture({ Old: [], New: [['masterWriteOff'], ['1']] }, {}, {
+    keys: { Old: 'directorySkills', New: 'directorySkillsMatrix' }
+  });
+  assert.deepEqual(changed({ timestamps: '{"directorySkillsMatrix":"2026-12-18T10:30:00.000Z"}' }).items, {});
+  assert.deepEqual(reads, []);
+  const { items } = changed({ timestamps: '{"directorySkills":"2026-12-18T10:30:00.000Z"}' });
+  assert.deepEqual(Object.keys(items), ['directorySkillsMatrix']);
+  assert.equal(items.directorySkillsMatrix.data[0].masterWriteOff, true);
+  assert.deepEqual(reads, ['New']);
+});
+
+test('employee row 6 is applied before filtering, independently of the legacy cache', () => {
+  const active = name => [name, '', '', '', '', '', '', 'Работает', '', '', ''];
+  const rows = [active('row 5'), active('row 6')];
+  for (const mobileFirst of [true, false]) {
+    const { get, changed } = fixture({ 'СОТРУДНИКИ': rows });
+    if (mobileFirst) changed();
+    assert.deepEqual(get('getDirectoryData', { directory: 'СОТРУДНИКИ', Monitor_Type: mobile }).data, rows);
+    assert.deepEqual(changed().items.directoryEmployees.data.map(row => row.employee), ['row 6']);
+  }
+});
+
+test('old employee ranges cannot shift fields even if the last column is empty', () => {
+  const row = ['Имя', '', '', '', 'Мастер', '', '', '', 'Работает', '', '', ''];
+  const { get, changed } = fixture({ 'СОТРУДНИКИ': [row] }, {}, { oldEmployees: true });
+  const original = get('getDirectoryData', { directory: 'СОТРУДНИКИ', Monitor_Type: mobile });
+  assert.deepEqual(original.data, [row]);
+  const item = changed().items.directoryEmployees;
+  assert.equal(item.status, 'error');
+  assert.equal(item.timestamp, undefined);
+  assert.match(item.message, /11.*12/);
 });
 
 test('wash skips both header rows and reads G4:I11 without modifying the cached three columns', () => {
@@ -103,7 +208,7 @@ test('wash skips both header rows and reads G4:I11 without modifying the cached 
   const { get, changed, reads } = fixture({ 'МОЙКА': rows });
   const wash = changed().items.directoryCarWash;
   assert.deepEqual(wash.data, [
-    { works: 'Полировка', orderLimit: '4' }, { works: 'Тонировка', orderLimit: 0 }, { works: 'Шумка', orderLimit: '2' }
+    { carWashRequiredService: 'Полировка', orderLimit: 4 }, { carWashRequiredService: 'Тонировка', orderLimit: 0 }, { carWashRequiredService: 'Шумка', orderLimit: 2 }
   ]);
   assert.deepEqual(get('getDirectoryData', { directory: 'МОЙКА' }).data, rows);
   assert.deepEqual(changed().items.directoryCarWash, wash);
@@ -114,64 +219,57 @@ test('wash reads only the fixed table on the registered sheet when the legacy ra
   const source = "'Услуги мойки'!A1:Z";
   const range = "'Услуги мойки'!G2:I11";
   const legacy = [['Другие данные']];
-  const { get, changed, reads } = fixture({ 'МОЙКА': legacy }, {}, source, {
-    [range]: [...washHeaders, ['Шумка', '', '5']]
+  const { get, changed, reads } = fixture({ 'МОЙКА': legacy }, {}, {
+    washRange: source, extraRanges: { [range]: [...washHeaders, ['Шумка', '', '5']] }
   });
-  assert.deepEqual(changed({ timestamps: '{"directoryCarWash":"t1"}' }).items, {});
+  assert.deepEqual(changed({ timestamps: '{"directoryCarWash":"2026-12-18T10:30:00.000Z"}' }).items, {});
   assert.deepEqual(reads, []);
   assert.deepEqual(get('getDirectoryData', { directory: 'МОЙКА' }).data, legacy);
   const wash = changed().items.directoryCarWash;
   assert.equal(wash.range, range);
-  assert.deepEqual(wash.data, [{ works: 'Шумка', orderLimit: '5' }]);
+  assert.deepEqual(wash.data, [{ carWashRequiredService: 'Шумка', orderLimit: 5 }]);
   assert.deepEqual(get('getDirectoryData', { directory: 'МОЙКА' }).data, legacy);
   assert.deepEqual(reads, [source, range]);
 });
 
-test('side-by-side blocks with different header rows skip blank rows independently', () => {
-  const { changed, get } = fixture({ [basic]: [
-    [...positions, '', title], ['', '', '', ...groups], [],
-    ['Директор', 'Склад', '', 'Тонировка', '9'], ['', '', '', 'Шумка', '25'], ['Бухгалтер', 'Офис']
-  ] });
-  const { items } = changed();
-  assert.deepEqual(items.directoryPositionsStorage.data, [
-    { position: 'Директор', storageZone: 'Склад' }, { position: 'Бухгалтер', storageZone: 'Офис' }
-  ]);
-  assert.deepEqual(items.directoryWorkGroups.data, [
-    { name: 'Тонировка', materialColumn: '9' }, { name: 'Шумка', materialColumn: '25' }
-  ]);
-  assert.deepEqual(get('getDirectoryData', { directory: basic }).data[0], [...positions, '', title]);
-});
-
-test('stacked blocks share one timestamp and refresh together, including when one key is missing', () => {
-  const { changed, reads } = fixture({ [basic]: [
-    positions, [], ['Директор', 'Склад'], ['', 'Офис'], [title], ['Название', '№ столбца\nв Материалах'],
-    [], ['Тонировка', '9'], ['', '']
-  ] });
-  const sync = timestamps => changed({ timestamps: JSON.stringify(timestamps) }).items;
-  const known = { directoryPositionsStorage: 't1', directoryWorkGroups: 't1' };
-  assert.deepEqual(sync(known), {});
+test('column B controls mobile reads independently of names and legacy actions', () => {
+  const sources = {
+    'Автомобили': [['A', 'B', 'C']], VIN: [], [basic]: [['Директор', 'Склад']],
+    'Группы': [], 'Другой': [], 'МОЙКА': [], 'СОТРУДНИКИ': []
+  };
+  const keys = {
+    'Автомобили': ' directoryVin ', VIN: '', [basic]: 'directoryPositionsStorage',
+    'Группы': 'directoryWorkGroups', 'Другой': 'constructor', 'МОЙКА': 'directoryUnknown'
+  };
+  const { get, changed, reads } = fixture(sources, {}, { keys });
+  assert.deepEqual(changed({ timestamps: '{"directoryVin":"2026-12-18T10:30:00.000Z"}' }).items, {});
   assert.deepEqual(reads, []);
-  const items = sync({ directoryPositionsStorage: 't1' });
-  assert.deepEqual(items.directoryPositionsStorage.data, [
-    { position: 'Директор', storageZone: 'Склад' }, { position: '', storageZone: 'Офис' }
-  ]);
-  assert.deepEqual(items.directoryWorkGroups.data, [{ name: 'Тонировка', materialColumn: '9' }]);
-  assert.deepEqual(sync({ ...known, directoryPositionsStorage: 'old' }), items);
-  assert.deepEqual(reads, [basic]);
+  const { items } = changed({ timestamps: '{"directoryVin":"old"}' });
+  assert.deepEqual(Object.keys(items), ['directoryVin']);
+  assert.equal(items.directoryVin.directory, 'Автомобили');
+  assert.deepEqual(items.directoryVin.data, [{ plateNumber: 'A', vin: 'B', carBrandModel: 'C' }]);
+  assert.deepEqual(reads, ['Автомобили']);
+  assert.deepEqual(get('getDirectoryData', { directory: basic }).data, sources[basic]);
+  const { timestamps } = get('getTimestamps', { Monitor_Type: mobile });
+  assert.equal(timestamps.length, Object.keys(sources).length);
+  assert.deepEqual(timestamps[0], {
+    directory: 'Автомобили', timestamp: displayStamp, tableId: 'book', range: "'Автомобили'!A4:Z",
+    targetSheet: 'target', startCell: 'A4', monitorType: mobile
+  });
 });
 
 test('mobile timestamps, monitor filtering, empty cells and invalid requests', () => {
   const { changed, reads } = fixture({
     VIN: [[], ['Номер', 'VIN', 'Марка'], ['  ', ''], [0, false], ['A', 'B', null]],
     'МОЙКА': [...washHeaders, ['', '', '']], 'МАТРИЦА НАВЫКОВ': []
-  }, { VIN: 'СКЛАД; мобильный', 'МОЙКА': '', 'МАТРИЦА НАВЫКОВ': 'СКЛАД' });
+  }, { VIN: 'СКЛАД; мобильный', 'МОЙКА': '', 'МАТРИЦА НАВЫКОВ': 'СКЛАД' }, { ranges: { VIN: 'A2:C' } });
   for (const timestamps of ['{', '[]', 'null']) assert.equal(changed({ timestamps }).status, 'error');
-  const first = changed({ timestamps: '{"directoryVin":" t1 "}', monitorType: 'СКЛАД' });
+  const first = changed({ timestamps: '{"directoryVin":" 18.12.2026 12:30:00 "}', monitorType: 'СКЛАД' });
   assert.deepEqual(Object.keys(first.items), ['directoryCarWash']);
   assert.deepEqual(first.items.directoryCarWash.data, []);
   assert.deepEqual(reads, ["'Мойка'!G2:I11"]);
   assert.deepEqual(changed({ localization: 'СКЛАД' }).items.directoryVin.data, [
-    { plateNumber: 0, vin: false, makeModel: '' }, { plateNumber: 'A', vin: 'B', makeModel: '' }
+    { plateNumber: '0', vin: 'false', carBrandModel: '' }, { plateNumber: 'A', vin: 'B', carBrandModel: '' }
   ]);
 });
 
@@ -183,21 +281,107 @@ test('legacy actions and cache keep original arrays and metadata in either call 
     const legacy = get('getDirectoryData', { directory: 'VIN' });
     assert.deepEqual(legacy.data, rows);
     const snapshot = changed();
-    assert.deepEqual(snapshot.items.directoryVin, { ...legacy, data: [{ plateNumber: 'A', vin: 'B', makeModel: 'C' }] });
+    assert.deepEqual(snapshot.items.directoryVin, { ...legacy, timestamp: utcStamp, data: [{ plateNumber: 'A', vin: 'B', carBrandModel: 'C' }] });
     assert.deepEqual(changed(), snapshot);
     assert.deepEqual(get('getBatchData', { directories: 'VIN' }), { status: 'success', items: { VIN: legacy } });
     assert.deepEqual(get('getTimestamps', { Monitor_Type: 'СКЛАД' }).timestamps.map(t => t.directory), ['МОЙКА']);
-    assert.deepEqual(JSON.parse(cache.get('DATA_V23_vin')), legacy);
+    assert.deepEqual(JSON.parse(cache.get('DATA_V24_vin')), legacy);
     assert.deepEqual(reads, ['VIN']);
   }
   assert.equal(fixture({}).get('getDirectoryData', { directory: 'СОТРУДНИКИ' }).status, 'error');
 });
 
-test('missing block headers and unexpected columns do not produce a misleading timestamp', () => {
-  const { changed } = fixture({ [basic]: [positions, ['Директор', 'Склад']], VIN: [['a', 'b', 'c', 'extra']] });
-  const { items } = changed();
-  for (const id of ['directoryPositionsStorage', 'directoryWorkGroups', 'directoryVin']) {
-    assert.equal(items[id].status, 'error');
-    assert.equal(items[id].timestamp, undefined);
+test('percentages preserve precision; empty typed cells are null, not zero or false', () => {
+  const rows = [
+    [' TRUE ', 'истина', 'TRUE', '  text  ', '007', '0,01%', '1\u00a0234,995', '', '0.095'],
+    ['НЕТ', 'false', '', null, 'Иван', '12.75%', '0', '-0,005', '100%'],
+    ['', ' ', '', '', 'Мария']
+  ];
+  const { changed, get } = fixture({ 'МАТРИЦА НАВЫКОВ': [[], ...rows] });
+  const { data } = changed().items.directorySkillsMatrix;
+  assert.deepEqual(data.map(Object.values), [
+    [true, true, 'TRUE', '  text  ', '007', 0.0001, 1235, null, 0.095],
+    [false, false, '', '', 'Иван', 0.1275, 0, -0.01, 1],
+    [null, null, '', '', 'Мария', null, null, null, null]
+  ]);
+  assert.deepEqual(get('getDirectoryData', { directory: 'МАТРИЦА НАВЫКОВ' }).data, [[], ...rows]);
+});
+
+test('calendar days keep their date; numeric IDs and mixed text have distinct contracts', () => {
+  const { changed } = fixture({
+    'СКЛАДСКИЕ ОСТАТКИ': [[], [], ['29.02.2024', '000123', 'Лён', '', '00045'],
+      ['2026-01-01', 'A-7'], ['', '001']],
+    'ОТКРЫТЫЕ ЗАКАЗ-НАРЯДЫ': [['000123', '000123', '000123'], ['', 'Б-2']]
+  });
+  const { directoryStock, directoryOpenOrders } = changed().items;
+  assert.deepEqual(directoryStock.data.map(r => [r.receiptDate, r.lastRecordId, r.NR]), [
+    ['2024-02-29', '000123', 45], ['2026-01-01', 'A-7', null], [null, '001', null]
+  ]);
+  assert.deepEqual(directoryOpenOrders.data.map(Object.values), [
+    [123, '000123', '000123', ''], [null, 'Б-2', '', '']
+  ]);
+});
+
+test('invalid fields fail only their directory without exposing values, partial rows or timestamps', () => {
+  const { changed } = fixture({
+    'СОТРУДНИКИ': [[], ['Отпуск'], ['Иван', '', 'maybe', 'secret', '', '', '', 'Работает']],
+    'СКЛАДСКИЕ ОСТАТКИ': [[], [], ['01.01.2026'], ['31.02.2026']],
+    'Материалы по работам': [[], ['Группа', '', '', '', '1 23,0']],
+    'МОЙКА': [...washHeaders, ['Услуга', '', '1.5']],
+    'ОТКРЫТЫЕ ЗАКАЗ-НАРЯДЫ': [['9007199254740993']],
+    VIN: [['001', 'VIN']]
+  });
+  for (let n = 0; n < 2; n++) {
+    const { items } = changed();
+    assert.equal(items.directoryVin.status, 'success');
+    for (const [id, pattern] of Object.entries({
+      directoryEmployees: /строка 7, поле accessEnabled/,
+      directoryStock: /строка 7, поле receiptDate/,
+      directoryMaterials: /строка 5, поле minStockLimit/,
+      directoryCarWash: /строка 4, поле orderLimit/,
+      directoryOpenOrders: /строка 4, поле orderNumber/
+    })) {
+      assert.equal(items[id].status, 'error');
+      assert.match(items[id].message, pattern);
+      assert.doesNotMatch(items[id].message, /maybe|secret/);
+      assert.equal(items[id].timestamp, undefined);
+      assert.equal(items[id].data, undefined);
+    }
   }
+});
+
+test('registry time zone, explicit offsets and old timestamps work independently of the client', () => {
+  for (const [raw, iso] of [
+    [displayStamp, utcStamp],
+    ['1.07.2026 1:15:00', '2026-06-30T22:15:00.000Z'],
+    ['2026-12-18T12:30:00+02:00', utcStamp],
+    ['2026-12-18T10:30:00.125Z', '2026-12-18T10:30:00.125Z']
+  ]) {
+    const { changed, get, reads } = fixture({ VIN: [['A']] }, {}, { stamps: { VIN: raw } });
+    for (const stamp of [raw, iso, iso.replace('.000Z', 'Z')]) {
+      assert.deepEqual(changed({ timestamps: JSON.stringify({ directoryVin: stamp }) }).items, {});
+    }
+    assert.deepEqual(reads, []);
+    assert.equal(changed().items.directoryVin.timestamp, iso);
+    assert.equal(get('getTimestamps').timestamps[0].timestamp, raw);
+    assert.equal(get('getDirectoryData', { directory: 'VIN' }).timestamp, raw);
+  }
+});
+
+test('missing timestamp cannot suppress reads and malformed timestamps are not acknowledged', () => {
+  const { changed, reads } = fixture({ VIN: [['A']], 'МОЙКА': [] }, {}, {
+    stamps: { VIN: '', 'МОЙКА': '31.02.2026 10:00:00' }
+  });
+  const { items } = changed({ timestamps: '{"directoryVin":null}' });
+  assert.equal(items.directoryVin.timestamp, null);
+  assert.equal(items.directoryCarWash.status, 'error');
+  assert.equal(items.directoryCarWash.timestamp, undefined);
+  assert.deepEqual(reads, ['VIN']);
+});
+
+test('unexpected columns do not produce a misleading timestamp', () => {
+  const { changed } = fixture({ VIN: [['a', 'b', 'c', 'extra']] });
+  const { directoryVin } = changed().items;
+  assert.equal(directoryVin.status, 'error');
+  assert.equal(directoryVin.timestamp, undefined);
 });

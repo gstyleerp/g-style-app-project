@@ -145,13 +145,13 @@ test('stock validation precedes registration and receipt updates stock after the
 test('supplier upsert, publication warning and targeted GET cache invalidation', () => {
   const { ctx, payload, register, invalidated, writes } = fixture();
   payload.portals = { RP: [[' Имя  А ', 'first'], ['Имя А', 'last']] };
-  ctx.DirectoryRepository_readRegistryRows = () => [['Реестр Поставщиков', '', '', '', '', '', 'Store;Admin']];
+  ctx.DirectoryRepository_readRegistryRows = () => [['Реестр Поставщиков', '', '', '', '', '', 'A4', 'Store;Admin']];
   ctx.DirectoryRepository_touchSuppliers = () => { throw Error('unavailable'); };
   const result = register(payload);
   assert.equal(result.state, 'COMPLETED');
   assert.equal(result.warnings[0].stage, 'supplierTimestamp');
   assert.equal(writes[0].data[0].values[0][1], 'last');
-  assert.deepEqual(invalidated, ['REGISTRY_V23_ALL', 'REGISTRY_V23_store', 'REGISTRY_V23_admin']);
+  assert.deepEqual(invalidated, ['REGISTRY_V24_ALL', 'REGISTRY_V24_store', 'REGISTRY_V24_admin']);
 });
 
 test('known rejection compensates; ambiguous write blocks subsequent operations', () => {
@@ -185,6 +185,29 @@ test('deletion: a lost response resumes from persisted plan without a second wri
   assert.deepEqual(remove(deletion).results, [{ code: 'РДМ', id: 'op-1', kind: 'deleted' }]);
   assert.equal(calls, 1);
   assert.equal(values.STOCK_DELETE_PENDING_V1, undefined);
+});
+
+test('materials publication clears and writes from A5, preserving the row of keys', () => {
+  const { ctx } = fixture();
+  const changes = [];
+  const target = {
+    getLastRow: () => 8,
+    getRange(...args) {
+      if (args[0] === 'A1') return { setValue: () => ({ setNumberFormat() {} }) };
+      if (args.length === 1) {
+        assert.equal(args[0], 'A5');
+        return { getRow: () => 5, getColumn: () => 1 };
+      }
+      return {
+        clearContent: () => changes.push(['clear', ...args]),
+        setValues: () => changes.push(['write', ...args])
+      };
+    }
+  };
+  const source = { getRange: () => ({ clearContent() {} }) };
+  const ss = { getSheetByName: name => name === 'МАТЕРИАЛЫ' ? source : target };
+  ctx.MaterialsRepository_publish(ss, 8, [Array(8).fill('value')]);
+  assert.deepEqual(changes, [['clear', 5, 1, 4, 8], ['write', 5, 1, 1, 8]]);
 });
 
 test('new materials mark only selected groups and rebuild a deduplicated directory', () => {

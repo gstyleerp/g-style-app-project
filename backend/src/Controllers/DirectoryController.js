@@ -6,7 +6,9 @@ function DirectoryController_getMonitorType(params) {
 }
 
 function DirectoryController_getTimestamps(params) {
-  return DirectoryService_getTimestamps(DirectoryController_getMonitorType(params));
+  const registry = DirectoryService_getTimestamps(DirectoryController_getMonitorType(params));
+  // Column B is internal to mobile synchronization, not part of the Monitor API.
+  return { ...registry, timestamps: registry.timestamps.map(({ mobileKey, ...entry }) => entry) };
 }
 
 function DirectoryController_getDirectoryData(params) {

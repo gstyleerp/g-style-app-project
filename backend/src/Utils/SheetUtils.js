@@ -25,6 +25,15 @@ function SheetUtils_parseStartCell(address) {
   return { sheet: (match[1] || match[2]).replace(/''/g, "'"), row: Number(match[4]), col: col };
 }
 
+/** First sheet row of an A1 range, including open ranges and whole columns. */
+function SheetUtils_rangeStartRow(range) {
+  const address = range.slice(range.lastIndexOf('!') + 1).replace(/\$/g, '').trim();
+  const first = address.split(':')[0];
+  if (address.includes(':') && /^[A-Z]+$/i.test(first)) return 1;
+  const match = first.match(/^[A-Z]*(\d+)$/i);
+  return match ? Number(match[1]) : null;
+}
+
 /** Extracts a spreadsheet ID from a raw ID, "d/<ID>" fragment or full URL. */
 function SheetUtils_cleanSpreadsheetId(rawId) {
   if (!rawId) return '';

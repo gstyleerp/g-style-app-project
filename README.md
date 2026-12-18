@@ -77,17 +77,25 @@ npm run deployments                 # список деплоев и их ID
 
 Настройки (ID Установочной таблицы, листы, TTL и ключи кэша, триггер) — в `backend/src/Config.js`. Нужен доступ аккаунта-владельца деплоя к Установочной таблице; в манифесте включён расширенный сервис Sheets v4.
 
+Лист «НАСТРОЙКИ для ОБНОВЛЕНИЯ СПРАВОЧНИКОВ» читается с A4: A — название, B — ключ для мобильного
+приложения, C — метка обновления, D — ID таблицы, E — диапазон, F — целевой лист, G — стартовая
+ячейка, H — тип Монитора. В ответах трёх действий выше ключ из B не передаётся.
+
 ### Мобильная синхронизация справочников
 
 `GET ?action=getChangedData` всегда использует тип Монитора `МОБИЛЬНЫЙ`, независимо от
 `Monitor_Type`, `monitorType` и `localization`. Возвращает только доступные этому типу источники
-из `CONFIG.DIRECTORIES.CHANGED_DATA.SCHEMAS` (без реестров). Идентификаторы в `items` и
-`timestamps` одинаковые: `directoryEmployees`, `directoryMaterials`, `directorySkills`,
-`directoryCarModels`, `directoryVin`, `directoryCarWash`, `directoryPositionsStorage`,
-`directoryWorkGroups`, `directoryOpenOrders`, `directoryStock`.
+с ключом из колонки B, указанным в `CONFIG.DIRECTORIES.CHANGED_DATA.SCHEMAS`. Пустые и неизвестные
+ключи пропускаются без загрузки данных. В `items` и `timestamps` используются одни и те же ключи:
+`directoryEmployees`, `directoryMaterials`, `directorySkillsMatrix`,
+`directoryCarModels`, `directoryVin`, `directoryCarWash`, `directoryOpenOrders`, `directoryStock`.
 
 Первый запрос отправляйте без меток. Затем передавайте в параметре `timestamps` URL-кодированный
-JSON-объект, например `encodeURIComponent(JSON.stringify({ directoryVin: '17.12.2026 10:20:00' }))`.
+JSON-объект, например `encodeURIComponent(JSON.stringify({ directoryVin: '2026-12-17T08:20:00.000Z' }))`.
+Метки `timestamp` возвращаются в ISO 8601 UTC. Время без смещения в колонке C интерпретируется
+в часовом поясе Установочной таблицы, а не скрипта или клиента. Для совместимости можно передать
+и прежнее отображаемое значение метки из C. Если метка в C пустая, ответ содержит `timestamp: null`
+и справочник возвращается при каждом запросе.
 Отсутствующая или устаревшая метка означает, что справочник нужно загрузить. Если изменений нет,
 ответ — `{"status":"success","items":{}}`. Пример одного изменившегося справочника (часть метаданных опущена):
 
@@ -98,26 +106,62 @@ JSON-объект, например `encodeURIComponent(JSON.stringify({ directo
     "directoryVin": {
       "status": "success",
       "directory": "VIN",
-      "timestamp": "17.12.2026 11:00:00",
-      "data": [{ "plateNumber": "ABC123", "vin": "WVW123456789", "makeModel": "Volkswagen Golf" }]
+      "timestamp": "2026-12-17T09:00:00.000Z",
+      "data": [{ "plateNumber": "ABC123", "vin": "WVW123456789", "carBrandModel": "Volkswagen Golf" }]
     }
   }
 }
 ```
 
 Строки преобразуются в объекты только при подготовке ответа. Кэш и другие действия по-прежнему
-используют двумерные массивы. Пустые строки исключаются, недостающие значения заменяются на `""`,
-остальные значения не преобразуются. Для обычных диапазонов `HEADER_MATCH` задаёт признаки заголовка
-в первой непустой строке. Сотрудники уже поступают без заголовка; `accessToken` передаётся без маскирования.
+используют двумерные массивы. Пустые строки исключаются. `DATA_START_ROW` — номер первой строки данных на исходном листе,
+а не количество пропускаемых строк. Например, для VIN диапазоны A2:C, A3:C и A4:C требуют
+пропустить соответственно 2, 1 и 0 строк независимо от текста заголовков.
 
-Для «МОЙКИ» (`directoryCarWash`) используется только `G2:I11` исходного листа. Строка 2 — заголовок,
-в строках 3–11 поле `works` берётся из G (объединение G:H), а `orderLimit` — из I.
+| Первая строка | Справочники |
+|---|---|
+| 4 | `directoryCarModels`, `directoryVin`, `directoryCarWash`, `directoryOpenOrders` |
+| 5 | `directoryMaterials`, `directorySkillsMatrix` |
+| 6 | `directoryEmployees`, `directoryStock` |
+
+Для сотрудников стартовая строка применяется до фильтрации по статусу «Работает». В выгрузке
+11 полей без должности, первое поле — `employee`; `accessToken` передаётся без маскирования.
+При пересборке справочника материалов очистка и запись начинаются с A5, сохраняя ключи в строке 4.
+
+Для «МОЙКИ» (`directoryCarWash`) используется только `G2:I11` исходного листа. Строки 2–3 — заголовки,
+в строках 4–11 поле `carWashRequiredService` берётся из G (объединение G:H), а `orderLimit` — из I.
 Если диапазон в реестре отличается, мобильная выгрузка читает этот блок отдельно, не меняя общий кэш.
 
-Обе части «БАЗОВЫХ СПРАВОЧНИКОВ» обновляются вместе по метке общего источника, если хотя бы
-одна из меток отсутствует или устарела. Непустой диапазон должен содержать обе пары `BLOCK_HEADERS`:
-«Должность / Зона хранения» и «Название / № столбца в Материалах». Если пару найти не удалось,
-обе части получают `status: "error"`. Сохраняйте новую метку только для успешно полученных данных.
+#### Типы полей getChangedData
+
+Тип определяется схемой `FIELDS`, а не содержимым ячейки. Бекенд получает отображаемые значения
+Sheets: формат ячейки должен показывать нужную точность и ведущие нули идентификаторов.
+
+| Справочник | Поля по типам |
+|---|---|
+| `directoryEmployees` | **string:** employee, gmail, accessToken, status · **boolean:** accessEnabled, showWorkVolume, materialWriteOff, bufferLimitsEnabled · **integer:** historyDays · **decimal:** bufferLimit, bufferAccumulated |
+| `directoryMaterials` | **string:** ServiceGroup, materialName, TMCType, writeOffType · **decimal:** minStockLimit, maxStockLimit, soundproofingRetail · **boolean:** useBuffer |
+| `directorySkillsMatrix` | **boolean:** masterWriteOff, defectEnabled · **string:** ServiceGroup, Services, employee · **percent:** skillPercent, plannedCarWashMargin · **decimal:** carWasherSalary, carWashMaterialsCost |
+| `directoryCarModels` | **string:** carBrandModel |
+| `directoryVin` | **mixed:** plateNumber · **string:** vin, carBrandModel |
+| `directoryCarWash` | **string:** carWashRequiredService · **integer:** orderLimit |
+| `directoryOpenOrders` | **integer:** orderNumber · **mixed:** plateNumber · **string:** vin, carWashRequiredService |
+| `directoryStock` | **date:** receiptDate · **mixed:** lastRecordId · **string:** materialName, supplier, comment, storageZone, master · **integer:** NR · **decimal:** purchasedQty, purchasedCost, price, writtenOffQty, writtenOffCost, stockQty, stockCost |
+
+- `string` и `mixed` — строки без автоматического распознавания чисел или логических значений.
+  Пустое значение — `""`. Для остальных типов пустая ячейка даёт `null`, не ноль и не `false`.
+- `boolean` — `true` или `false`. Распознаются TRUE/FALSE, ИСТИНА/ЛОЖЬ, ДА/НЕТ и 1/0 без учёта регистра и крайних пробелов.
+- Числа допускают запятую или точку в дробной части и пробелы между группами тысяч.
+  `integer` — безопасное целое JavaScript без округления. `decimal` округляется до сотых,
+  при равном расстоянии — от нуля: `-1,235` → `-1.24`. В JSON конечные нули не сохраняются.
+- `percent` — коэффициент без округления до сотых: `9,5%` → `0.095`. Без знака % число уже считается коэффициентом.
+- `date` — календарный день `YYYY-MM-DD` без сдвига часового пояса. Вход: `ДД.ММ.ГГГГ` или `YYYY-MM-DD`.
+
+Некорректное значение даёт `status: "error"` только у соответствующего справочника, без `data` и
+`timestamp`. Сообщение об ошибке поля содержит номер исходной строки и ключ, но не значение ячейки.
+
+При переходе на новую схему полей запросите полную выгрузку без `timestamps`.
+Сохраняйте новую метку только для успешно полученных данных.
 
 ### Складские операции Мониторов (POST)
 

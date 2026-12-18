@@ -20,9 +20,9 @@ const CONFIG = Config_deepFreeze({
   SHEETS: {
     DIRECTORY_SETTINGS: {
       NAME: "НАСТРОЙКИ для ОБНОВЛЕНИЯ СПРАВОЧНИКОВ",
-      // Registry of directories: directory, timestamp, table ID, range, target sheet, start cell, monitor type.
+      // Registry of directories: directory, mobile key, timestamp, table ID, range, target sheet, start cell, monitor type.
       REGISTRY_START_CELL: "A4",
-      REGISTRY_COLUMN_COUNT: 7,
+      REGISTRY_COLUMN_COUNT: 8,
     },
     EMPLOYEES: {
       NAME: "СОТРУДНИКИ",
@@ -40,119 +40,113 @@ const CONFIG = Config_deepFreeze({
   // Directory synchronization. CacheService TTLs are in seconds.
   DIRECTORIES: {
     CACHE: {
-      REGISTRY_KEY_PREFIX: "REGISTRY_V23_",
-      TIMESTAMP_KEY_PREFIX: "TS_V23_",
-      DATA_KEY_PREFIX: "DATA_V23_",
-      EMPLOYEE_KEY_PREFIX: "DATA_V23_EMPLOYEE_MONITOR_",
+      REGISTRY_KEY_PREFIX: "REGISTRY_V24_",
+      TIMESTAMP_KEY_PREFIX: "TS_V24_",
+      DATA_KEY_PREFIX: "DATA_V24_",
+      EMPLOYEE_KEY_PREFIX: "DATA_V24_EMPLOYEE_MONITOR_",
       REGISTRY_TTL_SEC: 60,
       DATA_TTL_SEC: 21600,
       MAX_PAYLOAD_LENGTH: 100000,
     },
 
-    // Только getChangedData. Порядок KEYS соответствует колонкам исходной выгрузки.
+    // Только getChangedData. DATA_START_ROW — номер первой строки данных на листе (с 1).
+    // Порядок FIELDS соответствует колонкам исходной выгрузки.
     CHANGED_DATA: {
       MONITOR_TYPE: "МОБИЛЬНЫЙ",
       SCHEMAS: {
         directoryEmployees: {
-          SOURCE: "СОТРУДНИКИ",
-          KEYS: [
-            "name",
-            "gmail",
-            "accessEnabled",
-            "accessToken",
-            "position",
-            "showWorkVolume",
-            "writeOffMaterials",
-            "historyDays",
-            "status",
-            "bufferLimitsEnabled",
-            "bufferLimit",
-            "bufferAccumulated",
+          DATA_START_ROW: 6,
+          FIELDS: [
+            { key: "employee", type: "string" },
+            { key: "gmail", type: "string" },
+            { key: "accessEnabled", type: "boolean" },
+            { key: "accessToken", type: "string" },
+            { key: "showWorkVolume", type: "boolean" },
+            { key: "materialWriteOff", type: "boolean" },
+            { key: "historyDays", type: "integer" },
+            { key: "status", type: "string" },
+            { key: "bufferLimitsEnabled", type: "boolean" },
+            { key: "bufferLimit", type: "decimal" },
+            { key: "bufferAccumulated", type: "decimal" },
           ],
         },
-        // HEADER_MATCH identifies an optional header row by field and displayed label.
         directoryMaterials: {
-          SOURCE: "МАТЕРИАЛЫ ПО РАБОТАМ",
-          HEADER_MATCH: { workGroups: "Группы работ" },
-          KEYS: [
-            "workGroups",
-            "name",
-            "itemType",
-            "writeOffType",
-            "minStock",
-            "maxStock",
-            "soundproofingRetail",
-            "useBuffer",
+          DATA_START_ROW: 5,
+          FIELDS: [
+            { key: "ServiceGroup", type: "string" },
+            { key: "materialName", type: "string" },
+            { key: "TMCType", type: "string" },
+            { key: "writeOffType", type: "string" },
+            { key: "minStockLimit", type: "decimal" },
+            { key: "maxStockLimit", type: "decimal" },
+            { key: "soundproofingRetail", type: "decimal" },
+            { key: "useBuffer", type: "boolean" },
           ],
         },
-        directorySkills: {
-          SOURCE: "МАТРИЦА НАВЫКОВ",
-          HEADER_MATCH: { workGroup: "Группа работ", work: "Работа" },
-          KEYS: [
-            "masterWriteOff",
-            "defectEnabled",
-            "workGroup",
-            "work",
-            "employee",
-            "skillPercent",
-            "washerPay",
-            "washMaterialsCost",
-            "plannedMarginPercent",
+        directorySkillsMatrix: {
+          DATA_START_ROW: 5,
+          FIELDS: [
+            { key: "masterWriteOff", type: "boolean" },
+            { key: "defectEnabled", type: "boolean" },
+            { key: "ServiceGroup", type: "string" },
+            { key: "Services", type: "string" },
+            { key: "employee", type: "string" },
+            { key: "skillPercent", type: "percent" },
+            { key: "carWasherSalary", type: "decimal" },
+            { key: "carWashMaterialsCost", type: "decimal" },
+            { key: "plannedCarWashMargin", type: "percent" },
           ],
         },
         directoryCarModels: {
-          SOURCE: "МАРКА, МОДЕЛЬ",
-          HEADER_MATCH: { makeModel: "Марка, модель" },
-          KEYS: ["makeModel"],
+          DATA_START_ROW: 4,
+          FIELDS: [
+            { key: "carBrandModel", type: "string" },
+          ],
         },
         directoryVin: {
-          SOURCE: "VIN",
-          HEADER_MATCH: { vin: "VIN" },
-          KEYS: ["plateNumber", "vin", "makeModel"],
+          DATA_START_ROW: 4,
+          FIELDS: [
+            { key: "plateNumber", type: "mixed" },
+            { key: "vin", type: "string" },
+            { key: "carBrandModel", type: "string" },
+          ],
         },
         directoryCarWash: {
-          SOURCE: "МОЙКА",
           FIXED_RANGE: "G2:I11",
-          HEADER_ROWS: 2,
+          DATA_START_ROW: 4,
           COLUMN_INDEXES: [0, 2], // G:H объединены, лимит находится в I.
-          KEYS: ["works", "orderLimit"],
-        },
-        // Один диапазон, два блока. BLOCK_HEADERS определяют начало каждого блока.
-        directoryPositionsStorage: {
-          SOURCE: "БАЗОВЫЕ СПРАВОЧНИКИ",
-          BLOCK_HEADERS: ["Должность", "Зона хранения"],
-          KEYS: ["position", "storageZone"],
-        },
-        directoryWorkGroups: {
-          SOURCE: "БАЗОВЫЕ СПРАВОЧНИКИ",
-          BLOCK_TITLE: "ГРУППЫ РАБОТ и УСЛУГИ",
-          BLOCK_HEADERS: ["Название", "№ столбца в Материалах"],
-          KEYS: ["name", "materialColumn"],
+          FIELDS: [
+            { key: "carWashRequiredService", type: "string" },
+            { key: "orderLimit", type: "integer" },
+          ],
         },
         directoryOpenOrders: {
-          SOURCE: "ОТКРЫТЫЕ ЗАКАЗ-НАРЯДЫ",
-          HEADER_MATCH: { vin: "VIN" },
-          KEYS: ["orderNumber", "plateNumber", "vin", "washWorks"],
+          DATA_START_ROW: 4,
+          FIELDS: [
+            { key: "orderNumber", type: "integer" },
+            { key: "plateNumber", type: "mixed" },
+            { key: "vin", type: "string" },
+            { key: "carWashRequiredService", type: "string" },
+          ],
         },
         directoryStock: {
-          SOURCE: "СКЛАДСКИЕ ОСТАТКИ",
-          HEADER_MATCH: { receiptDate: "Дата прихода" },
-          KEYS: [
-            "receiptDate",
-            "lastRecordId",
-            "name",
-            "supplier",
-            "rollNumber",
-            "purchasedQty",
-            "purchasedCost",
-            "price",
-            "comment",
-            "writtenOffQty",
-            "writtenOffCost",
-            "stockQty",
-            "stockCost",
-            "storageZone",
-            "master",
+          DATA_START_ROW: 6,
+          FIELDS: [
+            { key: "receiptDate", type: "date" },
+            { key: "lastRecordId", type: "mixed" },
+            { key: "materialName", type: "string" },
+            { key: "supplier", type: "string" },
+            { key: "NR", type: "integer" },
+            { key: "purchasedQty", type: "decimal" },
+            { key: "purchasedCost", type: "decimal" },
+            { key: "price", type: "decimal" },
+            { key: "comment", type: "string" },
+            { key: "writtenOffQty", type: "decimal" },
+            { key: "writtenOffCost", type: "decimal" },
+            { key: "stockQty", type: "decimal" },
+            { key: "stockCost", type: "decimal" },
+            { key: "storageZone", type: "string" },
+            { key: "master", type: "string" },
           ],
         },
       },
@@ -437,7 +431,7 @@ const CONFIG = Config_deepFreeze({
       // Точное имя вкладки публикуемого справочника. При переносе администратор сверяет правила GET и метку обновления.
       TARGET_SHEET: "Справочник: МАТЕРИАЛЫ по РАБОТАМ",
       // Одиночная A1-ячейка начала публикуемой матрицы. Согласовать с диапазонами чтения справочника.
-      TARGET_START_CELL: "A4",
+      TARGET_START_CELL: "A5",
 
       // Ячейка целевого листа для записи даты и времени.
       // Одиночная A1-ячейка для метки публикации. Менять одновременно с источником меток Web App.

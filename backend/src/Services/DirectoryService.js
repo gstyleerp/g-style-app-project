@@ -25,19 +25,15 @@ function DirectoryService_getTimestamps(filterMonitorType) {
 
   let timestamps = [];
 
-  for (let i = 0; i < data.length; i++) {
-    const row = data[i];
-    const dirName = (row && row[0]) ? row[0].toString().trim() : '';
-    if (!dirName) continue;
+  for (const row of data) {
+    const [directory, mobileKey, timestamp, tableId, range, targetSheet, startCell, monitorType] =
+      row.map(value => String(value ?? '').trim());
+    if (!directory) continue;
 
     timestamps.push({
-      directory: dirName,
-      timestamp: (row && row[1]) ? row[1].toString().trim() : '',
-      tableId: (row && row[2]) ? SheetUtils_cleanSpreadsheetId(row[2].toString().trim()) : '',
-      range: (row && row[3]) ? row[3].toString().trim() : '',
-      targetSheet: (row && row[4]) ? row[4].toString().trim() : '',
-      startCell: (row && row[5]) ? row[5].toString().trim() : '',
-      monitorType: (row && row[6]) ? row[6].toString().trim() : ''
+      directory, mobileKey, timestamp,
+      tableId: tableId ? SheetUtils_cleanSpreadsheetId(tableId) : '',
+      range, targetSheet, startCell, monitorType
     });
   }
 
@@ -67,9 +63,6 @@ function DirectoryService_getDirectoryData(directoryName, monitorType) {
     return EmployeeDirectoryService_getData(monitorType);
   }
 
-  const cacheConfig = CONFIG.DIRECTORIES.CACHE;
-  const cache = CacheService.getScriptCache();
-
   const registry = DirectoryService_getTimestamps(null);
   const dirInfo = registry.timestamps.find(
     item => item.directory.toLowerCase().trim() === dirKey
@@ -79,8 +72,15 @@ function DirectoryService_getDirectoryData(directoryName, monitorType) {
     return { status: 'error', message: `Справочник "${directoryName}" не найден` };
   }
 
+  return DirectoryService_readDirectory(dirInfo);
+}
+
+function DirectoryService_readDirectory(dirInfo) {
+  const dirKey = dirInfo.directory.toLowerCase().trim();
+  const cacheConfig = CONFIG.DIRECTORIES.CACHE;
+  const cache = CacheService.getScriptCache();
   if (!dirInfo.range) {
-    return { status: 'error', message: `Не указаны координаты для справочника "${directoryName}"` };
+    return { status: 'error', message: `Не указаны координаты для справочника "${dirInfo.directory}"` };
   }
 
   const timestampKey = cacheConfig.TIMESTAMP_KEY_PREFIX + encodeURIComponent(dirKey);
@@ -142,40 +142,47 @@ function DirectoryService_getBatchData(directoriesParam, monitorType) {
 }
 
 /**
- * The mobile client tracks English IDs, but the registry and cache use source names.
- * Read each changed source once, even if it supplies multiple mobile directories.
+ * Column B selects both the response key and the schema, independently of the display name.
  * @param {Object<string, string>} knownTimestamps Mobile ID -> timestamp stored by the client.
  */
 function DirectoryService_getChangedData(knownTimestamps = {}) {
   const { MONITOR_TYPE, SCHEMAS } = CONFIG.DIRECTORIES.CHANGED_DATA;
   const registry = DirectoryService_getTimestamps(MONITOR_TYPE);
   const items = {};
-  const idsBySource = new Map();
-  for (const id of Object.keys(SCHEMAS)) {
-    const source = DirectoryMapperService_normalize(SCHEMAS[id].SOURCE);
-    if (!idsBySource.has(source)) idsBySource.set(source, []);
-    idsBySource.get(source).push(id);
+  let timeZone;
+  const getTimeZone = () => {
+    if (!timeZone) timeZone = DirectoryRepository_getSpreadsheet().getSpreadsheetTimeZone();
+    return timeZone;
+  };
+  for (const item of registry.timestamps) {
+    const id = item.mobileKey;
+    if (!Object.prototype.hasOwnProperty.call(SCHEMAS, id)) continue;
+    let timestamp;
+    try {
+      timestamp = DirectoryNormalizerService_timestamp(item.timestamp, getTimeZone);
+    } catch (error) {
+      items[id] = { status: 'error', message: 'Некорректная метка timestamp справочника «' + item.directory + '».' };
+      continue;
+    }
+    if (DirectoryNormalizerService_isCurrent(knownTimestamps[id], item.timestamp, timestamp, getTimeZone)) continue;
+
+    const schema = SCHEMAS[id];
+    const result = id === 'directoryEmployees'
+      ? EmployeeDirectoryService_getData(MONITOR_TYPE, item, schema.DATA_START_ROW)
+      : DirectoryService_readMobileSource(item, schema.FIXED_RANGE);
+    items[id] = DirectoryMapperService_mapSource(result, schema, timestamp);
   }
-
-  registry.timestamps.forEach(item => {
-    const ids = idsBySource.get(DirectoryMapperService_normalize(item.directory));
-    if (!ids || ids.every(id => knownTimestamps[id] !== undefined &&
-      String(knownTimestamps[id]).trim() === item.timestamp)) return;
-
-    const result = DirectoryService_readMobileSource(item, MONITOR_TYPE, SCHEMAS[ids[0]].FIXED_RANGE);
-    Object.assign(items, DirectoryMapperService_mapSource(result, ids, SCHEMAS));
-  });
 
   return { status: 'success', items: items };
 }
 
 /** Reuse the shared cache only when it represents the requested range. */
-function DirectoryService_readMobileSource(item, monitorType, fixedRange) {
-  if (!fixedRange || !item.range) return DirectoryService_getDirectoryData(item.directory, monitorType);
+function DirectoryService_readMobileSource(item, fixedRange) {
+  if (!fixedRange || !item.range) return DirectoryService_readDirectory(item);
 
   const prefixEnd = item.range.lastIndexOf('!') + 1;
   const address = item.range.slice(prefixEnd).replace(/\$/g, '').toUpperCase();
-  if (address === fixedRange) return DirectoryService_getDirectoryData(item.directory, monitorType);
+  if (address === fixedRange) return DirectoryService_readDirectory(item);
 
   // Keep the registered source sheet, but never overwrite its legacy cache with the mobile subset.
   const range = item.range.slice(0, prefixEnd) + fixedRange;
@@ -216,11 +223,11 @@ function DirectoryService_invalidateRegistry(ss, counts) {
   const keys = new Set([DirectoryService_registryKey()]);
   rows.forEach(function(row) {
     if (!names.has(String(row[0]).trim().toLowerCase())) return;
-    const types = row[6] || '';
+    const types = row[7] || '';
     if (!types) {
       // Справочник без фильтра доступен всем известным типам Мониторов.
       rows.forEach(function(r) {
-        String(r[6] || '').split(/,|\n|;/).filter(Boolean).forEach(addType);
+        String(r[7] || '').split(/,|\n|;/).filter(Boolean).forEach(addType);
       });
     } else String(types).split(/,|\n|;/).filter(Boolean).forEach(addType);
   });
