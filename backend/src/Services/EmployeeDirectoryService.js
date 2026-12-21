@@ -1,8 +1,3 @@
-/**
- * Individual selection of the employee directory for a Monitor type.
- * Dependencies: DirectoryService (registry, monitor type matching), DirectoryRepository, SheetUtils.
- */
-
 /** Flat view of the employee settings from CONFIG. */
 function EmployeeDirectoryService_getConfig() {
   const employees = CONFIG.SHEETS.EMPLOYEES;
@@ -24,40 +19,16 @@ function EmployeeDirectoryService_getConfig() {
   };
 }
 
-/**
- * Selects the columns assigned to the requested Monitor type.
- * Headers and data follow the order of the ranges from the coordinate array.
- * @param {string} requestedMonitorType Monitor type from the Web App request.
- * @param {Object} [registryEntry] Row already selected by the mobile directory key.
- * @param {number} [dataStartRow] First source row to consider before filtering by status.
- * @returns {Object} Directory record for the response, or an error record.
- */
-function EmployeeDirectoryService_getData(requestedMonitorType, registryEntry, dataStartRow) {
+/** Read only the assigned columns. The directory cache is shared with all other sources. */
+function EmployeeDirectoryService_getData(entry, dataStartRow) {
   const config = EmployeeDirectoryService_getConfig();
   const directory = config.SOURCE_SHEET;
-  const monitorType = String(requestedMonitorType ?? '').trim().toLowerCase();
-
-  if (!monitorType) {
-    return { status: 'error', message: 'Для справочника «' + directory + '» требуется указать тип Монитора.' };
+  const monitorType = CONFIG.DIRECTORIES.SYNC.MONITOR_TYPE.toLowerCase();
+  if (!entry.monitorType) {
+    return { status: 'error', message: 'Справочник сотрудников не назначен мобильному приложению.' };
   }
-
   try {
-    const entries = registryEntry ? [registryEntry] : DirectoryService_getTimestamps(null).timestamps.filter(
-      item => item.directory.toLowerCase().trim() === directory.toLowerCase()
-    );
-    if (entries.length !== 1) {
-      return { status: 'error', message: 'В реестре настроек нужна одна строка для «' + directory + '».' };
-    }
-
-    const entry = entries[0];
-    if (!entry.monitorType || !DirectoryService_matchesMonitorType(entry, monitorType)) {
-      return { status: 'error', message: 'Справочник «' + directory + '» не назначен этому типу Монитора.' };
-    }
-    if (!entry.targetSheet || !entry.startCell) {
-      return { status: 'error', message: 'Для справочника «' + directory + '» не настроено место выгрузки.' };
-    }
-
-    const spreadsheetId = DirectoryRepository_getSpreadsheet().getId();
+    const spreadsheetId = CONFIG.SPREADSHEET.ID;
     const monitorColumn = config.TARGET_MONITOR_COL;
     const arrayColumn = config.TARGET_ARRAY_COL;
     const firstColumn = Math.min(monitorColumn, arrayColumn);
@@ -67,10 +38,11 @@ function EmployeeDirectoryService_getData(requestedMonitorType, registryEntry, d
     const settingsRange = SheetUtils_sheetPrefix(config.TARGET_SHEET) +
       SheetUtils_columnToLetter(firstColumn) + config.TARGET_START_ROW + ':' +
       SheetUtils_columnToLetter(Math.max(monitorColumn, arrayColumn));
-    const [settings, sourceHeaders] = DirectoryRepository_batchGetValues(spreadsheetId, [
-      settingsRange,
-      sourcePrefix + config.HEADER_ROW + ':' + config.HEADER_ROW
-    ]);
+    const [settings, sourceHeaders] = DirectoryService_measure('directoryEmployees settings and headers', () =>
+      DirectoryRepository_batchGetValues(spreadsheetId, [
+        settingsRange,
+        sourcePrefix + config.HEADER_ROW + ':' + config.HEADER_ROW
+      ]));
     const descriptors = settings.filter(row => String(row[monitorOffset] ?? '').trim().toLowerCase() === monitorType);
     if (descriptors.length !== 1) {
       return { status: 'error', message: 'Для типа Монитора требуется ровно одна строка с массивом координат.' };
@@ -83,25 +55,6 @@ function EmployeeDirectoryService_getData(requestedMonitorType, registryEntry, d
     const headers = sourceHeaders[0] || [];
     const plan = EmployeeDirectoryService_parseDescriptor(descriptor, headers, config);
     const selectedHeaders = plan.columns.map(column => String(headers[column - 1] ?? ''));
-
-    // The timestamp comparison is kept. The array is validated before the cache is read,
-    // so a previously cached list cannot hide a removed or broken setting.
-    const cacheConfig = CONFIG.DIRECTORIES.CACHE;
-    const cache = CacheService.getScriptCache();
-    const firstDataRow = dataStartRow ?? (config.HEADER_ROW + 1);
-    const cacheKey = cacheConfig.EMPLOYEE_KEY_PREFIX + encodeURIComponent(monitorType) +
-      (dataStartRow ? ':row' + firstDataRow : '');
-    const cachedText = cache.get(cacheKey);
-    if (cachedText) {
-      const cached = JSON.parse(cachedText);
-      if ((!dataStartRow || cached.sourceRows) &&
-          cached.directory === entry.directory && cached.timestamp === entry.timestamp && cached.range === descriptor &&
-          cached.targetSheet === entry.targetSheet && cached.startCell === entry.startCell &&
-          cached.monitorType === entry.monitorType && cached.headers?.length === selectedHeaders.length &&
-          selectedHeaders.every((header, index) => cached.headers[index] === header)) {
-        return cached;
-      }
-    }
 
     // Reading starts at the first array row so that ranges also work on a sheet
     // that has headers only. Headers are dropped during filtering.
@@ -118,7 +71,8 @@ function EmployeeDirectoryService_getData(requestedMonitorType, registryEntry, d
     } else {
       statusOffset = plan.statusColumn - plan.ranges[statusBlock].start;
     }
-    const blocks = DirectoryRepository_batchGetValues(spreadsheetId, addresses);
+    const blocks = DirectoryService_measure('directoryEmployees data', () =>
+      DirectoryRepository_batchGetValues(spreadsheetId, addresses));
     // Compare the header from the second read: if columns shifted between requests,
     // the response over already verified addresses could take another column's fields.
     const dataHeaders = blocks.map(block => block[0] || []);
@@ -142,9 +96,9 @@ function EmployeeDirectoryService_getData(requestedMonitorType, registryEntry, d
       data: []
     };
     // Preserve sheet row numbers for mobile validation errors after filtering employees.
-    if (dataStartRow) result.sourceRows = [];
+    result.sourceRows = [];
     const statusRows = blocks[statusBlock];
-    for (let rowIndex = firstDataRow - config.SOURCE_START_ROW; rowIndex < statusRows.length; rowIndex++) {
+    for (let rowIndex = dataStartRow - config.SOURCE_START_ROW; rowIndex < statusRows.length; rowIndex++) {
       if (statusRows[rowIndex]?.[statusOffset] !== config.FILTER_KEY) continue;
 
       const selected = [];
@@ -156,15 +110,9 @@ function EmployeeDirectoryService_getData(requestedMonitorType, registryEntry, d
         }
       });
       result.data.push(selected);
-      if (dataStartRow) result.sourceRows.push(config.SOURCE_START_ROW + rowIndex);
+      result.sourceRows.push(config.SOURCE_START_ROW + rowIndex);
     }
 
-    try {
-      const payload = JSON.stringify(result);
-      if (payload.length < cacheConfig.MAX_PAYLOAD_LENGTH) cache.put(cacheKey, payload, cacheConfig.DATA_TTL_SEC);
-    } catch (error) {
-      // The cache is auxiliary: the built response can be returned without it.
-    }
     return result;
   } catch (error) {
     return { status: 'error', message: 'Не удалось сформировать справочник «' + directory + '». ' + error.message };

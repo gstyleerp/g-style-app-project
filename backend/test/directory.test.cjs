@@ -32,8 +32,35 @@ function fixture(sources, types = {}, options = {}) {
   const { washRange = "'Мойка'!G2:I11", extraRanges = {}, keys = keysByName, oldEmployees = false } = options;
   const cache = new Map();
   const reads = [];
+  const calls = { opens: 0, registry: 0, employeeBatches: 0, writes: [], locked: false, locks: [], logs: [] };
+  const put = (key, value, ttl) => {
+    calls.writes.push({ key, bytes: Buffer.byteLength(value), ttl });
+    cache.set(key, value);
+  };
+  const scriptCache = {
+    get: key => cache.get(key),
+    getAll: keys => Object.fromEntries(keys.filter(key => cache.has(key)).map(key => [key, cache.get(key)])),
+    put,
+    putAll: (values, ttl) => Object.entries(values).forEach(([key, value]) => put(key, value, ttl)),
+    removeAll: keys => keys.forEach(key => cache.delete(key))
+  };
   const ctx = vm.createContext({
+    console: {
+      info: message => calls.logs.push(message),
+      warn: message => calls.logs.push(message),
+      error: message => calls.logs.push(message)
+    },
+    LockService: { getScriptLock: () => ({
+      tryLock(ms) {
+        calls.locks.push(ms);
+        if (calls.locked) return false;
+        calls.locked = true;
+        return true;
+      },
+      releaseLock() { calls.locked = false; }
+    }) },
     Utilities: {
+      getUuid: require('node:crypto').randomUUID,
       parseDate(local, zone, pattern) {
         assert.equal(zone, 'Europe/Chisinau');
         assert.equal(pattern, 'yyyy-MM-dd HH:mm:ss.SSS');
@@ -48,7 +75,7 @@ function fixture(sources, types = {}, options = {}) {
         return fmt.format(date) + date.toISOString().slice(19, 23);
       }
     },
-    CacheService: { getScriptCache: () => ({ get: key => cache.get(key), put: (key, value) => cache.set(key, value) }) },
+    CacheService: { getScriptCache: () => scriptCache },
     ContentService: {
       MimeType: { JSON: 'json' },
       createTextOutput: text => ({ setMimeType: () => JSON.parse(text) })
@@ -64,36 +91,40 @@ function fixture(sources, types = {}, options = {}) {
     reads.push(name && name !== 'МОЙКА' ? name : range);
     return extraRanges[range] ?? sources[name];
   };
-  ctx.DirectoryRepository_getSpreadsheet = () => ({
-    getId: () => 'book',
-    getSpreadsheetTimeZone: () => 'Europe/Chisinau',
-    getSheetByName: () => ({
-      getLastRow: () => registry.length + 3,
-      getRange: (...args) => {
-        if (args[0] === 'A4') return { getRow: () => 4, getColumn: () => 1 };
-        assert.deepEqual(args, [4, 1, registry.length, 8]);
-        return { getDisplayValues: () => registry };
-      }
-    })
-  });
+  ctx.DirectoryRepository_getSpreadsheet = () => {
+    calls.opens++;
+    return {
+      getId: () => 'book',
+      getSpreadsheetTimeZone: () => 'Europe/Chisinau',
+      getSheetByName: () => ({
+        getLastRow: () => registry.length + 3,
+        getRange: (...args) => {
+          if (args[0] === 'A4') return { getRow: () => 4, getColumn: () => 1 };
+          assert.deepEqual(args, [4, 1, registry.length, 8]);
+          return { getDisplayValues: () => { calls.registry++; return registry; } };
+        }
+      })
+    };
+  };
   const headers = ['Имя', 'Gmail', 'Доступ', 'Токен', 'Объём', 'Списание', 'Дни',
     'Статус', 'Лимиты', 'Лимит', 'Накоплено'];
   if (oldEmployees) headers.splice(4, 0, 'Должность');
   const descriptor = oldEmployees ? '{A4:L}, фильтр{I4:I;"Работает"}' : '{A4:K}, фильтр{H4:H;"Работает"}';
   ctx.DirectoryRepository_batchGetValues = (_, ranges) => {
+    calls.employeeBatches++;
     if (ranges.length === 2) return [[[mobile, descriptor]], [headers]];
     reads.push('СОТРУДНИКИ');
     return [[headers, ...sources['СОТРУДНИКИ']]];
   };
   const get = (action, params = {}) => ctx.doGet({ parameter: { action, ...params } });
-  return { get, reads, cache, changed: params => get('getChangedData', params) };
+  return { get, reads, cache, registry, calls, ctx, scriptCache, changed: params => get('syncDirectories', params) };
 }
 
 test('mobile snapshot uses all eight schemas, filters employees and never loads registries', () => {
   const columns = count => Array.from({ length: count }, (_, i) => String(i + 1));
   const employee = ['Иван', 'user@example.com', ' TRUE ', 'test-token', 'ЛОЖЬ', 'да', '30',
     'Работает', '0', '1 250,005', '-1.235'];
-  const { changed, reads } = fixture({
+  const { changed, reads, calls } = fixture({
     'СОТРУДНИКИ': [['employee', 'gmail'], employee, columns(11)],
     'Материалы по работам': [['ServiceGroup', 'materialName'], [...columns(4), '5,10', '6.5', '7,456', 'Нет']],
     'МАТРИЦА НАВЫКОВ': [['masterWriteOff', 'defectEnabled'],
@@ -144,7 +175,16 @@ test('mobile snapshot uses all eight schemas, filters employees and never loads 
     assert.deepEqual(Object.values(item.data[0]), expectedValues[id]);
   }
   assert.equal(response.items.directoryEmployees.headers[7], 'Статус');
-  assert.deepEqual(changed({ Monitor_Type: 'СКЛАД' }), response);
+  const cached = changed({ Monitor_Type: 'СКЛАД' });
+  for (const [id, item] of Object.entries(response.items)) {
+    assert.equal(item._source, 'sheet');
+    assert.deepEqual(cached.items[id], { ...item, _source: 'cache' });
+  }
+  assert.equal(calls.employeeBatches, 2);
+  assert.equal(calls.registry, 2);
+  const timestamps = JSON.stringify(Object.fromEntries(Object.keys(expected).map(id => [id, utcStamp])));
+  assert.deepEqual(changed({ timestamps }).items, {});
+  assert.equal(calls.opens, 2);
   assert.equal(reads.length, 8);
 });
 
@@ -158,11 +198,11 @@ test('mobile rows use absolute sheet coordinates, not header text or the first n
     ['A5:C', []]
   ]) {
     const rows = [...prefix, record];
-    const { get, changed } = fixture({ VIN: rows }, {}, { ranges: { VIN: range } });
+    const { changed } = fixture({ VIN: rows }, {}, { ranges: { VIN: range } });
     assert.deepEqual(changed().items.directoryVin.data, [
       { plateNumber: 'ABC', vin: 'VIN', carBrandModel: 'Model' }
     ], range);
-    assert.deepEqual(get('getDirectoryData', { directory: 'VIN' }).data, rows);
+    assert.equal(changed().items.directoryVin._source, 'cache');
   }
 });
 
@@ -170,48 +210,42 @@ test('only directorySkillsMatrix selects the skills range and its timestamp', ()
   const { changed, reads } = fixture({ Old: [], New: [['masterWriteOff'], ['1']] }, {}, {
     keys: { Old: 'directorySkills', New: 'directorySkillsMatrix' }
   });
+  changed();
   assert.deepEqual(changed({ timestamps: '{"directorySkillsMatrix":"2026-12-18T10:30:00.000Z"}' }).items, {});
-  assert.deepEqual(reads, []);
+  assert.deepEqual(reads, ['New']);
   const { items } = changed({ timestamps: '{"directorySkills":"2026-12-18T10:30:00.000Z"}' });
   assert.deepEqual(Object.keys(items), ['directorySkillsMatrix']);
   assert.equal(items.directorySkillsMatrix.data[0].masterWriteOff, true);
   assert.deepEqual(reads, ['New']);
 });
 
-test('employee row 6 is applied before filtering, independently of the legacy cache', () => {
+test('employee row 6 is applied before filtering', () => {
   const active = name => [name, '', '', '', '', '', '', 'Работает', '', '', ''];
   const rows = [active('row 5'), active('row 6')];
-  for (const mobileFirst of [true, false]) {
-    const { get, changed } = fixture({ 'СОТРУДНИКИ': rows });
-    if (mobileFirst) changed();
-    assert.deepEqual(get('getDirectoryData', { directory: 'СОТРУДНИКИ', Monitor_Type: mobile }).data, rows);
-    assert.deepEqual(changed().items.directoryEmployees.data.map(row => row.employee), ['row 6']);
-  }
+  const { changed } = fixture({ 'СОТРУДНИКИ': rows });
+  assert.deepEqual(changed().items.directoryEmployees.data.map(row => row.employee), ['row 6']);
 });
 
 test('old employee ranges cannot shift fields even if the last column is empty', () => {
   const row = ['Имя', '', '', '', 'Мастер', '', '', '', 'Работает', '', '', ''];
-  const { get, changed } = fixture({ 'СОТРУДНИКИ': [row] }, {}, { oldEmployees: true });
-  const original = get('getDirectoryData', { directory: 'СОТРУДНИКИ', Monitor_Type: mobile });
-  assert.deepEqual(original.data, [row]);
+  const { changed } = fixture({ 'СОТРУДНИКИ': [row] }, {}, { oldEmployees: true });
   const item = changed().items.directoryEmployees;
   assert.equal(item.status, 'error');
   assert.equal(item.timestamp, undefined);
   assert.match(item.message, /11.*12/);
 });
 
-test('wash skips both header rows and reads G4:I11 without modifying the cached three columns', () => {
+test('wash skips both header rows and reads G4:I11 before caching typed rows', () => {
   const rows = [
     ...washHeaders, ['Полировка', '', '4'], ['', '', ''],
     ['Тонировка', '', 0], ...Array.from({ length: 4 }, () => ['', '', '']), ['Шумка', '', '2']
   ];
-  const { get, changed, reads } = fixture({ 'МОЙКА': rows });
+  const { changed, reads } = fixture({ 'МОЙКА': rows });
   const wash = changed().items.directoryCarWash;
   assert.deepEqual(wash.data, [
     { carWashRequiredService: 'Полировка', orderLimit: 4 }, { carWashRequiredService: 'Тонировка', orderLimit: 0 }, { carWashRequiredService: 'Шумка', orderLimit: 2 }
   ]);
-  assert.deepEqual(get('getDirectoryData', { directory: 'МОЙКА' }).data, rows);
-  assert.deepEqual(changed().items.directoryCarWash, wash);
+  assert.deepEqual(changed().items.directoryCarWash, { ...wash, _source: 'cache' });
   assert.deepEqual(reads, ["'Мойка'!G2:I11"]);
 });
 
@@ -219,20 +253,17 @@ test('wash reads only the fixed table on the registered sheet when the legacy ra
   const source = "'Услуги мойки'!A1:Z";
   const range = "'Услуги мойки'!G2:I11";
   const legacy = [['Другие данные']];
-  const { get, changed, reads } = fixture({ 'МОЙКА': legacy }, {}, {
+  const { changed, reads } = fixture({ 'МОЙКА': legacy }, {}, {
     washRange: source, extraRanges: { [range]: [...washHeaders, ['Шумка', '', '5']] }
   });
-  assert.deepEqual(changed({ timestamps: '{"directoryCarWash":"2026-12-18T10:30:00.000Z"}' }).items, {});
-  assert.deepEqual(reads, []);
-  assert.deepEqual(get('getDirectoryData', { directory: 'МОЙКА' }).data, legacy);
   const wash = changed().items.directoryCarWash;
+  assert.equal(changed().items.directoryCarWash._source, 'cache');
   assert.equal(wash.range, range);
   assert.deepEqual(wash.data, [{ carWashRequiredService: 'Шумка', orderLimit: 5 }]);
-  assert.deepEqual(get('getDirectoryData', { directory: 'МОЙКА' }).data, legacy);
-  assert.deepEqual(reads, [source, range]);
+  assert.deepEqual(reads, [range]);
 });
 
-test('column B controls mobile reads independently of names and legacy actions', () => {
+test('column B controls mobile reads independently of names', () => {
   const sources = {
     'Автомобили': [['A', 'B', 'C']], VIN: [], [basic]: [['Директор', 'Склад']],
     'Группы': [], 'Другой': [], 'МОЙКА': [], 'СОТРУДНИКИ': []
@@ -242,20 +273,12 @@ test('column B controls mobile reads independently of names and legacy actions',
     'Группы': 'directoryWorkGroups', 'Другой': 'constructor', 'МОЙКА': 'directoryUnknown'
   };
   const { get, changed, reads } = fixture(sources, {}, { keys });
-  assert.deepEqual(changed({ timestamps: '{"directoryVin":"2026-12-18T10:30:00.000Z"}' }).items, {});
-  assert.deepEqual(reads, []);
   const { items } = changed({ timestamps: '{"directoryVin":"old"}' });
   assert.deepEqual(Object.keys(items), ['directoryVin']);
   assert.equal(items.directoryVin.directory, 'Автомобили');
   assert.deepEqual(items.directoryVin.data, [{ plateNumber: 'A', vin: 'B', carBrandModel: 'C' }]);
   assert.deepEqual(reads, ['Автомобили']);
-  assert.deepEqual(get('getDirectoryData', { directory: basic }).data, sources[basic]);
-  const { timestamps } = get('getTimestamps', { Monitor_Type: mobile });
-  assert.equal(timestamps.length, Object.keys(sources).length);
-  assert.deepEqual(timestamps[0], {
-    directory: 'Автомобили', timestamp: displayStamp, tableId: 'book', range: "'Автомобили'!A4:Z",
-    targetSheet: 'target', startCell: 'A4', monitorType: mobile
-  });
+  assert.equal(get('getTimestamps').timestamps.directoryVin, utcStamp);
 });
 
 test('mobile timestamps, monitor filtering, empty cells and invalid requests', () => {
@@ -264,31 +287,23 @@ test('mobile timestamps, monitor filtering, empty cells and invalid requests', (
     'МОЙКА': [...washHeaders, ['', '', '']], 'МАТРИЦА НАВЫКОВ': []
   }, { VIN: 'СКЛАД; мобильный', 'МОЙКА': '', 'МАТРИЦА НАВЫКОВ': 'СКЛАД' }, { ranges: { VIN: 'A2:C' } });
   for (const timestamps of ['{', '[]', 'null']) assert.equal(changed({ timestamps }).status, 'error');
-  const first = changed({ timestamps: '{"directoryVin":" 18.12.2026 12:30:00 "}', monitorType: 'СКЛАД' });
-  assert.deepEqual(Object.keys(first.items), ['directoryCarWash']);
+  const first = changed({ timestamps: '{"directoryVin":"2026-12-18T10:30:00.000Z"}', monitorType: 'СКЛАД' });
+  assert.deepEqual(Object.keys(first.items), ['directoryVin', 'directoryCarWash']);
   assert.deepEqual(first.items.directoryCarWash.data, []);
-  assert.deepEqual(reads, ["'Мойка'!G2:I11"]);
+  assert.deepEqual(reads, ['VIN', "'Мойка'!G2:I11"]);
   assert.deepEqual(changed({ localization: 'СКЛАД' }).items.directoryVin.data, [
     { plateNumber: '0', vin: 'false', carBrandModel: '' }, { plateNumber: 'A', vin: 'B', carBrandModel: '' }
   ]);
 });
 
-test('legacy actions and cache keep original arrays and metadata in either call order', () => {
-  const rows = [['A', 'B', 'C'], ['', '', '']];
-  for (const mobileFirst of [true, false]) {
-    const { get, changed, cache, reads } = fixture({ VIN: rows, 'МОЙКА': [] }, { 'МОЙКА': 'СКЛАД' });
-    if (mobileFirst) changed();
-    const legacy = get('getDirectoryData', { directory: 'VIN' });
-    assert.deepEqual(legacy.data, rows);
-    const snapshot = changed();
-    assert.deepEqual(snapshot.items.directoryVin, { ...legacy, timestamp: utcStamp, data: [{ plateNumber: 'A', vin: 'B', carBrandModel: 'C' }] });
-    assert.deepEqual(changed(), snapshot);
-    assert.deepEqual(get('getBatchData', { directories: 'VIN' }), { status: 'success', items: { VIN: legacy } });
-    assert.deepEqual(get('getTimestamps', { Monitor_Type: 'СКЛАД' }).timestamps.map(t => t.directory), ['МОЙКА']);
-    assert.deepEqual(JSON.parse(cache.get('DATA_V24_vin')), legacy);
-    assert.deepEqual(reads, ['VIN']);
+test('only frontend GET actions are routed', () => {
+  const { get, ctx } = fixture({});
+  for (const action of ['getDirectoryData', 'getBatchData', 'getChangedData', 'dispatch', 'registerWarehouse', 'deleteWarehouseOperations']) {
+    assert.equal(get(action).error.code, 'UNKNOWN_ACTION');
   }
-  assert.equal(fixture({}).get('getDirectoryData', { directory: 'СОТРУДНИКИ' }).status, 'error');
+  assert.equal(ctx.doPost, undefined);
+  assert.equal(get('system.hello').success, true);
+  assert.deepEqual(get(), get('getTimestamps'));
 });
 
 test('percentages preserve precision; empty typed cells are null, not zero or false', () => {
@@ -297,14 +312,13 @@ test('percentages preserve precision; empty typed cells are null, not zero or fa
     ['НЕТ', 'false', '', null, 'Иван', '12.75%', '0', '-0,005', '100%'],
     ['', ' ', '', '', 'Мария']
   ];
-  const { changed, get } = fixture({ 'МАТРИЦА НАВЫКОВ': [[], ...rows] });
+  const { changed } = fixture({ 'МАТРИЦА НАВЫКОВ': [[], ...rows] });
   const { data } = changed().items.directorySkillsMatrix;
   assert.deepEqual(data.map(Object.values), [
     [true, true, 'TRUE', '  text  ', '007', 0.0001, 1235, null, 0.095],
     [false, false, '', '', 'Иван', 0.1275, 0, -0.01, 1],
     [null, null, '', '', 'Мария', null, null, null, null]
   ]);
-  assert.deepEqual(get('getDirectoryData', { directory: 'МАТРИЦА НАВЫКОВ' }).data, [[], ...rows]);
 });
 
 test('calendar days keep their date; numeric IDs and mixed text have distinct contracts', () => {
@@ -350,7 +364,7 @@ test('invalid fields fail only their directory without exposing values, partial 
   }
 });
 
-test('registry time zone, explicit offsets and old timestamps work independently of the client', () => {
+test('registry timestamps normalize to UTC; only exact client strings suppress responses', () => {
   for (const [raw, iso] of [
     [displayStamp, utcStamp],
     ['1.07.2026 1:15:00', '2026-06-30T22:15:00.000Z'],
@@ -358,13 +372,11 @@ test('registry time zone, explicit offsets and old timestamps work independently
     ['2026-12-18T10:30:00.125Z', '2026-12-18T10:30:00.125Z']
   ]) {
     const { changed, get, reads } = fixture({ VIN: [['A']] }, {}, { stamps: { VIN: raw } });
-    for (const stamp of [raw, iso, iso.replace('.000Z', 'Z')]) {
-      assert.deepEqual(changed({ timestamps: JSON.stringify({ directoryVin: stamp }) }).items, {});
-    }
-    assert.deepEqual(reads, []);
     assert.equal(changed().items.directoryVin.timestamp, iso);
-    assert.equal(get('getTimestamps').timestamps[0].timestamp, raw);
-    assert.equal(get('getDirectoryData', { directory: 'VIN' }).timestamp, raw);
+    assert.deepEqual(changed({ timestamps: JSON.stringify({ directoryVin: iso }) }).items, {});
+    assert.equal(changed({ timestamps: JSON.stringify({ directoryVin: ' ' + iso }) }).items.directoryVin._source, 'cache');
+    assert.equal(get('getTimestamps').timestamps.directoryVin, iso);
+    assert.deepEqual(reads, ['VIN']);
   }
 });
 
@@ -384,4 +396,254 @@ test('unexpected columns do not produce a misleading timestamp', () => {
   const { directoryVin } = changed().items;
   assert.equal(directoryVin.status, 'error');
   assert.equal(directoryVin.timestamp, undefined);
+});
+
+test('only mismatched clients consult live settings; one read covers all misses', () => {
+  const sources = { VIN: [['old']], 'МАРКА, МОДЕЛЬ': [['X']] };
+  const { get, changed, registry, calls, reads } = fixture(sources);
+  const known = { timestamps: JSON.stringify({ directoryVin: utcStamp, directoryCarModels: utcStamp }) };
+  assert.equal(get('getTimestamps').timestamps.directoryVin, null);
+  assert.equal(calls.opens, 0);
+  assert.equal(changed(known).items.directoryVin._source, 'sheet'); // cold despite exact client stamp
+  assert.equal(calls.registry, 1);
+  sources.VIN = [['new']];
+  registry[0][2] = '18.12.2026 12:31:00';
+  assert.deepEqual(changed(known).items, {});
+  assert.equal(calls.opens, 1);
+  assert.equal(get('getTimestamps').timestamps.directoryVin, utcStamp);
+  const { items } = changed({ timestamps: '{"directoryVin":"old"}' });
+  assert.equal(calls.registry, 2);
+  assert.equal(items.directoryVin._source, 'sheet');
+  assert.equal(items.directoryVin.timestamp, '2026-12-18T10:31:00.000Z');
+  assert.equal(items.directoryVin.data[0].plateNumber, 'new');
+  assert.equal(items.directoryCarModels._source, 'cache');
+  const next = changed(known).items;
+  assert.deepEqual(Object.keys(next), ['directoryVin']);
+  assert.equal(next.directoryVin._source, 'cache');
+  assert.deepEqual(reads, ['VIN', 'МАРКА, МОДЕЛЬ', 'VIN']);
+  assert.equal(calls.registry, 3);
+  assert.equal(calls.locked, false);
+});
+
+test('missing manifest, timestamp, corrupt data or evicted chunk cannot suppress a refresh', () => {
+  const text = 'Я😀漢'.repeat(35000);
+  const { changed, get, cache, calls, reads } = fixture({ VIN: [[text]] });
+  const known = { timestamps: JSON.stringify({ directoryVin: utcStamp }) };
+  changed();
+  const key = 'SYNC_V1_directoryVin';
+  assert.ok(JSON.parse(cache.get(key)).parts >= 4);
+  assert.equal(changed().items.directoryVin.data[0].plateNumber, text);
+  assert.deepEqual(changed(known).items, {});
+  assert.equal(reads.length, 1);
+  for (const failure of ['evicted', 'corrupt', 'timestamp', 'manifest']) {
+    const header = JSON.parse(cache.get(key));
+    const chunk = key + ':' + header.generation + ':1';
+    if (failure === 'evicted') cache.delete(chunk);
+    if (failure === 'corrupt') cache.set(chunk, '{');
+    if (failure === 'timestamp') cache.set(key, JSON.stringify({ ...header, timestamp: null }));
+    if (failure === 'manifest') cache.delete(key);
+    const before = calls.opens;
+    assert.equal(get('getTimestamps').timestamps.directoryVin, null);
+    assert.equal(calls.opens, before);
+    const item = changed(known).items.directoryVin;
+    assert.equal(item._source, 'sheet');
+    assert.equal(item.data[0].plateNumber, text);
+    assert.equal(calls.opens, before + 1);
+  }
+  assert.ok(calls.writes.every(write => write.ttl === 21600 && write.bytes <= 96000));
+  assert.equal(reads.length, 5);
+});
+
+test('minute refresh always reads settings, reloads only changed or missing records and removes disabled IDs', () => {
+  const { ctx, reads, calls, registry, get, cache, changed } = fixture({ VIN: [], 'МАРКА, МОДЕЛЬ': [] });
+  const tick = ctx.DirectoryService_preloadCache;
+  tick();
+  const writes = calls.writes.length;
+  tick();
+  assert.equal(calls.registry, 2);
+  assert.equal(calls.writes.length, writes);
+  assert.deepEqual(reads, ['VIN', 'МАРКА, МОДЕЛЬ']);
+  registry[0][2] = '2026-12-18T11:00:00Z';
+  tick();
+  assert.equal(get('getTimestamps').timestamps.directoryVin, '2026-12-18T11:00:00.000Z');
+  cache.delete('SYNC_V1_directoryCarModels');
+  tick();
+  assert.deepEqual(reads, ['VIN', 'МАРКА, МОДЕЛЬ', 'VIN', 'МАРКА, МОДЕЛЬ']);
+  registry[0][7] = 'СКЛАД';
+  tick();
+  assert.equal(get('getTimestamps').timestamps.directoryVin, null);
+  assert.deepEqual(changed({ timestamps: JSON.stringify({ directoryCarModels: utcStamp }) }).items, {});
+  assert.equal(calls.registry, 5);
+});
+
+test('trigger installer replaces only the previous preload schedule with everyMinutes(1)', () => {
+  const { ctx } = fixture({});
+  const operations = [];
+  const handler = 'DirectoryService_preloadCache';
+  ctx.Logger = { log() {} };
+  ctx.ScriptApp = {
+    getProjectTriggers: () => [handler, 'other'].map(name => ({ getHandlerFunction: () => name })),
+    deleteTrigger: trigger => operations.push(['delete', trigger.getHandlerFunction()]),
+    newTrigger: name => ({ timeBased: () => ({ everyMinutes: n => ({
+      create: () => operations.push(['create', name, n])
+    }) }) })
+  };
+  ctx.Admin_createPreloadCacheTrigger();
+  assert.deepEqual(operations, [['delete', handler], ['create', handler, 1]]);
+});
+
+test('source and registry failures preserve the last good version without acknowledging a new stamp', () => {
+  const { ctx, changed, get, registry, calls } = fixture({ VIN: [], 'МАРКА, МОДЕЛЬ': [] });
+  changed();
+  registry[0][2] = '2026-12-18T11:00:00Z';
+  ctx.DirectoryRepository_readRange = () => { throw new Error('private data'); };
+  const { items } = changed();
+  assert.equal(items.directoryVin._source, 'cache');
+  assert.equal(items.directoryVin.timestamp, utcStamp);
+  assert.equal(get('getTimestamps').timestamps.directoryVin, utcStamp);
+  assert.equal(items.directoryCarModels._source, 'cache');
+  ctx.DirectoryRepository_getSpreadsheet = () => { throw new Error('unavailable'); };
+  assert.deepEqual(changed().items, items);
+  assert.throws(ctx.DirectoryService_preloadCache, /unavailable/);
+  assert.doesNotMatch(calls.logs.join(' '), /private data/);
+  assert.equal(calls.locked, false);
+});
+
+test('missing registry stamp or failed cache writes never acknowledge a version', () => {
+  const { changed, get, reads, registry, scriptCache } = fixture({ VIN: [] }, {}, { stamps: { VIN: '' } });
+  assert.equal(changed().items.directoryVin.timestamp, null);
+  assert.equal(changed().items.directoryVin._source, 'sheet');
+  registry[0][2] = displayStamp;
+  scriptCache.putAll = () => { throw new Error('quota'); };
+  assert.equal(changed().items.directoryVin._source, 'sheet');
+  assert.equal(get('getTimestamps').timestamps.directoryVin, null);
+  assert.equal(changed({ timestamps: JSON.stringify({ directoryVin: utcStamp }) }).items.directoryVin._source, 'sheet');
+  assert.equal(reads.length, 4);
+});
+
+test('a concurrent refill is rechecked before reading any sheets', () => {
+  const { ctx, changed, cache, calls, reads } = fixture({ VIN: [['A']] });
+  changed();
+  const ready = new Map(cache);
+  cache.clear();
+  let released = false;
+  ctx.LockService.getScriptLock = () => ({
+    tryLock(ms) {
+      assert.equal(ms, 0);
+      ready.forEach((value, key) => cache.set(key, value));
+      return true;
+    },
+    releaseLock() { released = true; }
+  });
+  assert.deepEqual(changed({ timestamps: JSON.stringify({ directoryVin: utcStamp }) }).items, {});
+  assert.equal(released, true);
+  assert.equal(calls.opens, 1);
+  assert.deepEqual(reads, ['VIN']);
+});
+
+test('GET and a second trigger during employee refresh never wait or disturb the writer', () => {
+  const employee = name => [name, '', '', 'private-token', '', '', '', 'Работает', '', '', ''];
+  const sources = { 'СОТРУДНИКИ': [[], employee('old')], VIN: [] };
+  const { ctx, changed, registry, calls, get, cache, scriptCache } = fixture(sources);
+  changed();
+  calls.logs.length = 0;
+  const key = 'SYNC_V1_directoryEmployees';
+  const previous = JSON.parse(cache.get(key));
+  const oldChunk = key + ':' + previous.generation + ':0';
+  sources['СОТРУДНИКИ'][1] = employee('new');
+  registry[0][2] = '2026-12-18T11:00:00Z';
+  const read = ctx.DirectoryRepository_batchGetValues;
+  const during = {};
+  ctx.DirectoryRepository_batchGetValues = (book, ranges) => {
+    if (ranges.length === 2) {
+      ctx.DirectoryService_preloadCache();
+      during.response = changed({ timestamps: JSON.stringify({ directoryVin: utcStamp }) });
+      during.locked = calls.locked;
+      during.registry = calls.registry;
+    }
+    return read(book, ranges);
+  };
+  const putAll = scriptCache.putAll;
+  scriptCache.putAll = (parts, ttl) => {
+    putAll(parts, ttl);
+    during.stamp = get('getTimestamps').timestamps.directoryEmployees;
+    during.previousAvailable = cache.has(oldChunk);
+  };
+  ctx.DirectoryService_preloadCache();
+  assert.equal(during.locked, true);
+  assert.equal(during.registry, 2);
+  assert.deepEqual(Object.keys(during.response.items), ['directoryEmployees']);
+  const old = during.response.items.directoryEmployees;
+  assert.equal(old._source, 'cache');
+  assert.equal(old.data[0].employee, 'old');
+  assert.equal(during.stamp, utcStamp);
+  assert.equal(during.previousAvailable, true);
+  assert.equal(cache.has(oldChunk), false);
+  assert.equal(calls.locked, false);
+  assert.deepEqual(calls.locks, [0, 0, 0, 0]);
+  assert.equal(calls.employeeBatches, 4);
+  assert.equal(get('getTimestamps').timestamps.directoryEmployees, '2026-12-18T11:00:00.000Z');
+  assert.equal(changed().items.directoryEmployees.data[0].employee, 'new');
+  for (const stage of ['settings and headers', 'data', 'map', 'cache write', 'refresh']) {
+    assert.ok(calls.logs.some(line => line.startsWith('directoryEmployees ' + stage + ': ') && line.endsWith(' ms')));
+  }
+  assert.doesNotMatch(calls.logs.join(' '), /private-token/);
+});
+
+test('busy GET reads only missing sources and never publishes over a concurrent writer', () => {
+  const { changed, ctx, registry, calls, reads, cache } = fixture({ VIN: [['old']], 'МАРКА, МОДЕЛЬ': [] });
+  changed();
+  registry[0][2] = '2026-12-18T11:00:00Z';
+  cache.delete('SYNC_V1_directoryCarModels');
+  const before = new Map(cache);
+  calls.locked = true;
+  const { items } = changed();
+  assert.equal(items.directoryVin._source, 'cache');
+  assert.equal(items.directoryCarModels._source, 'sheet');
+  assert.deepEqual(reads, ['VIN', 'МАРКА, МОДЕЛЬ', 'МАРКА, МОДЕЛЬ']);
+  assert.deepEqual(cache, before);
+  cache.clear();
+  assert.equal(changed().items.directoryVin._source, 'sheet');
+  assert.equal(cache.size, 0);
+  assert.equal(calls.locked, true);
+  calls.locked = false;
+  ctx.DirectoryService_preloadCache();
+  assert.equal(changed().items.directoryVin._source, 'cache');
+});
+
+test('failed and incomplete writes never replace a complete generation; next tick retries', () => {
+  const { ctx, changed, get, registry, scriptCache, calls } = fixture({ VIN: [['A']] });
+  changed();
+  const putAll = scriptCache.putAll;
+  const put = scriptCache.put;
+  registry[0][2] = '2026-12-18T11:00:00Z';
+  for (const failure of ['payload', 'partial', 'manifest', 'dropped']) {
+    scriptCache.putAll = ['manifest', 'dropped'].includes(failure) ? putAll : () => {
+      if (failure === 'payload') throw new Error('quota');
+    };
+    scriptCache.put = (key, value, ttl) => {
+      if (failure === 'manifest') throw new Error('manifest failure');
+      if (failure !== 'dropped') put(key, value, ttl);
+    };
+    ctx.DirectoryService_preloadCache();
+    assert.equal(get('getTimestamps').timestamps.directoryVin, utcStamp);
+    assert.equal(calls.locked, false);
+  }
+  scriptCache.put = put;
+  ctx.DirectoryService_preloadCache();
+  assert.equal(get('getTimestamps').timestamps.directoryVin, '2026-12-18T11:00:00.000Z');
+});
+
+test('missing index is rebuilt without reloading complete records; empty registry can recover', () => {
+  const { changed, cache, registry, calls, reads } = fixture({ VIN: [] });
+  const row = registry.pop();
+  assert.deepEqual(changed().items, {});
+  registry.push(row);
+  assert.equal(changed().items.directoryVin._source, 'sheet');
+  cache.delete('SYNC_V1_active');
+  const known = { timestamps: JSON.stringify({ directoryVin: utcStamp }) };
+  assert.deepEqual(changed(known).items, {});
+  assert.deepEqual(changed(known).items, {});
+  assert.equal(calls.opens, 3);
+  assert.deepEqual(reads, ['VIN']);
 });

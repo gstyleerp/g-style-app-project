@@ -19,7 +19,7 @@ function SheetUtils_sheetPrefix(sheetName) {
 /** Parses a server-side start address like 'Sheet'!A4 into sheet name, row and column (1-based). */
 function SheetUtils_parseStartCell(address) {
   const match = String(address || '').match(/^(?:'((?:[^']|'')+)'|([^!]+))!\$?([A-Z]+)\$?(\d+)$/i);
-  if (!match) throw new Error('Некорректный адрес назначения в АДМИНКЕ.');
+  if (!match) throw new Error('Некорректный адрес ячейки.');
   let col = 0;
   match[3].toUpperCase().split('').forEach(function (c) { col = col * 26 + c.charCodeAt(0) - 64; });
   return { sheet: (match[1] || match[2]).replace(/''/g, "'"), row: Number(match[4]), col: col };

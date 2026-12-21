@@ -1,4 +1,4 @@
-/** Project a legacy response without modifying the shared rows or caching a second copy. */
+/** Convert source rows to typed records before caching. */
 function DirectoryMapperService_mapSource(result, schema, timestamp) {
   if (result.status !== 'success') return result;
   const fields = schema.FIELDS;

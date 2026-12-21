@@ -1,4 +1,4 @@
-/** Convert display values only for getChangedData. Never infer types from text fields. */
+/** Convert display values for syncDirectories. Never infer types from text fields. */
 function DirectoryNormalizerService_value(value, type) {
   const text = String(value ?? '');
   if (type === 'string' || type === 'mixed') return text;
@@ -23,7 +23,7 @@ function DirectoryNormalizerService_value(value, type) {
       const parsed = Number(percent ? normalized + 'e-2' : normalized);
       if (!Number.isFinite(parsed)) break;
       if (type === 'percent') return parsed;
-      if (type === 'decimal') return StockService_hundredths(parsed) / 100;
+      if (type === 'decimal') return DirectoryNormalizerService_hundredths(parsed) / 100;
       if (Number.isSafeInteger(parsed) && !/\.\d*[1-9]/.test(normalized)) return parsed;
       break;
     }
@@ -62,16 +62,13 @@ function DirectoryNormalizerService_timestamp(input, getTimeZone) {
   return instant.toISOString();
 }
 
-/** Accept the exact legacy label and equivalent ISO instants, including omitted milliseconds. */
-function DirectoryNormalizerService_isCurrent(known, raw, timestamp, getTimeZone) {
-  if (!timestamp || typeof known !== 'string') return false;
-  const label = known.trim();
-  if (label === raw || label === timestamp) return true;
-  if (!label.includes('T')) return false;
-  try {
-    return DirectoryNormalizerService_timestamp(label, getTimeZone) === timestamp;
-  } catch (error) {
-    // An unreadable client stamp means refresh, not an error in the source.
-    return false;
-  }
+/** Round decimal ties away from zero without binary multiplication errors. */
+function DirectoryNormalizerService_hundredths(value) {
+  const match = String(Math.abs(value)).match(/^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i);
+  const digits = match[1] + (match[2] || '');
+  const position = match[1].length + Number(match[3] || 0) + 2;
+  const whole = position <= 0 ? '0' : digits.padEnd(position, '0').slice(0, position);
+  const scaled = Number(whole) + (Number(digits[position]) >= 5 ? 1 : 0);
+  if (!Number.isSafeInteger(scaled)) throw new Error('Некорректная сумма');
+  return value < 0 ? -scaled : scaled;
 }

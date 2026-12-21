@@ -29,29 +29,9 @@ function DirectoryRepository_readRegistryRows(spreadsheet) {
     .getDisplayValues();
 }
 
-function DirectoryRepository_touchSuppliers(ss) {
-  const server = CONFIG.REGISTRATION.SERVER;
-  ss.getSheetByName(server.registries.RP.sheet).getRange(server.supplierTimestampCell)
-    .setValue(new Date()).setNumberFormat('dd.MM.yyyy H:mm:ss');
-}
-
-/** Reads display values of an A1 range from the given table. Falls back to the central table. */
+/** Never substitute the central spreadsheet when an external source fails. */
 function DirectoryRepository_readRange(tableId, range) {
-  let targetSs;
-  const activeSs = DirectoryRepository_getSpreadsheet();
-  const cleanId = SheetUtils_cleanSpreadsheetId(tableId);
-
-  if (!cleanId || cleanId === activeSs.getId()) {
-    targetSs = activeSs;
-  } else {
-    try {
-      targetSs = SpreadsheetApp.openById(cleanId);
-    } catch (err) {
-      targetSs = activeSs;
-    }
-  }
-
-  return targetSs.getRange(range).getDisplayValues();
+  return SpreadsheetApp.openById(tableId || CONFIG.SPREADSHEET.ID).getRange(range).getDisplayValues();
 }
 
 /** Reads several ranges with one Sheets API request, formatted as displayed in the sheet. */
