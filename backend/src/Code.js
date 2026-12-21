@@ -4,3 +4,7 @@
 function doGet(e) {
   return Router_handleGet(e);
 }
+
+function doPost(e) {
+  return Router_handlePost(e);
+}

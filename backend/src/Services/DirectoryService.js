@@ -12,7 +12,7 @@ function DirectoryService_registry() {
     if (!directory || !Object.prototype.hasOwnProperty.call(SCHEMAS, id)) continue;
     if (monitorType && !monitorType.toLowerCase().split(/[,;\n]/).some(type => type.trim() === MONITOR_TYPE.toLowerCase())) continue;
     if (registry[id]) {
-      registry[id] = { status: 'error', message: 'Повторяющийся ключ справочника: ' + id };
+      registry[id] = { status: 'error', message: CONFIG.ERRORS.DIRECTORIES.DUPLICATE_KEY(id) };
       continue;
     }
     try {
@@ -22,7 +22,7 @@ function DirectoryService_registry() {
         range, targetSheet, startCell, monitorType
       };
     } catch (error) {
-      registry[id] = { status: 'error', message: 'Некорректная метка timestamp справочника «' + directory + '».' };
+      registry[id] = { status: 'error', message: CONFIG.ERRORS.DIRECTORIES.INVALID_TIMESTAMP(directory) };
     }
   }
   return registry;
@@ -45,7 +45,7 @@ function DirectoryService_load(id, entry) {
   if (id === 'directoryEmployees') {
     source = EmployeeDirectoryService_getData(entry, schema.DATA_START_ROW);
   } else {
-    if (!entry.range) return { status: 'error', message: 'Не указан диапазон: ' + entry.directory };
+    if (!entry.range) return { status: 'error', message: CONFIG.ERRORS.DIRECTORIES.MISSING_RANGE(entry.directory) };
     const { directory, tableId, targetSheet, startCell, monitorType } = entry;
     const range = schema.FIXED_RANGE
       ? entry.range.slice(0, entry.range.lastIndexOf('!') + 1) + schema.FIXED_RANGE
@@ -62,101 +62,106 @@ function DirectoryService_isCurrent(snapshot, known) {
     snapshot.records[id] && snapshot.records[id].timestamp === known[id]);
 }
 
-function DirectoryService_syncDirectories(known = {}) {
-  // The common case needs neither a lock nor any spreadsheet calls.
-  if (Object.keys(known).length && DirectoryService_isCurrent(DirectoryCacheService_read(known), known)) {
-    return { status: 'success', items: {} };
+/** A request shares one consistent snapshot; recheck cache misses under the writer lock. */
+function DirectoryService_withSnapshot(known, employeesOnly, work) {
+  if (!known || Object.keys(known).length) {
+    const snapshot = DirectoryCacheService_read(known, employeesOnly);
+    if (known ? DirectoryService_isCurrent(snapshot, known) : snapshot.records.directoryEmployees) {
+      return work({ snapshot, writer: false });
+    }
   }
-  return DirectoryService_refresh(known);
-}
-
-/** Serve the last published generation during a refresh, without opening Sheets. */
-function DirectoryService_cachedResponse(snapshot, known) {
-  if (!snapshot.active?.length) return null;
-  const items = {};
-  for (const id of snapshot.active) {
-    const record = snapshot.records[id];
-    if (!record) return null;
-    if (known[id] !== record.timestamp) items[id] = { ...record, _source: 'cache' };
-  }
-  return { status: 'success', items };
-}
-
-/** Elect one writer without queueing GETs or overlapping minute triggers. */
-function DirectoryService_refresh(known) {
   const lock = LockService.getScriptLock();
   const writer = lock.tryLock(0);
-  if (!writer && !known) {
-    console.info('Directory refresh skipped: another writer is active');
-    return;
-  }
   try {
-    const snapshot = known ? DirectoryCacheService_read() :
-      DirectoryService_measure('Directory cache read', () => DirectoryCacheService_read());
-    if (known && DirectoryService_isCurrent(snapshot, known)) return { status: 'success', items: {} };
-    if (!writer) {
-      const response = DirectoryService_cachedResponse(snapshot, known);
-      if (response) return response;
-    }
-    return DirectoryService_refreshFromSheets(snapshot, known, writer);
+    return work({ snapshot: DirectoryCacheService_read(undefined, employeesOnly), writer });
   } finally {
     if (writer) lock.releaseLock();
   }
 }
 
-function DirectoryService_refreshFromSheets(snapshot, known, writer) {
-  const items = {};
-  let registry;
+/** No registry means the whole response can come from the published generation. */
+function DirectoryService_prepare(context, known, requireRegistry = false) {
+  const { snapshot, writer } = context;
+  const complete = snapshot.active?.length && snapshot.active.every(id => snapshot.records[id]);
+  if (!requireRegistry && known && complete && (!writer || DirectoryService_isCurrent(snapshot, known))) return;
   try {
-    registry = DirectoryService_measure('Directory registry', DirectoryService_registry);
+    context.registry = DirectoryService_measure('Directory registry', DirectoryService_registry);
   } catch (error) {
-    const fallback = known && DirectoryService_cachedResponse(snapshot, known);
-    if (fallback) return fallback;
-    throw error;
+    if (requireRegistry || !known || !complete) throw error;
   }
-  const active = Object.keys(registry);
-  if (writer) {
+}
+
+function DirectoryService_loadAndCache(context, id) {
+  const { registry, snapshot, writer } = context;
+  const entry = registry[id];
+  const result = DirectoryService_measure(id + ' refresh', () => {
+    if (entry.status === 'error') return entry;
+    let loaded;
+    try {
+      loaded = DirectoryService_load(id, entry);
+    } catch (error) {
+      return { status: 'error', message: CONFIG.ERRORS.DIRECTORIES.READ_FAILED(entry.directory) };
+    }
+    if (writer && loaded.status === 'success') {
+      if (loaded.timestamp) {
+        DirectoryService_measure(id + ' cache write', () => DirectoryCacheService_write(snapshot, id, loaded));
+      } else {
+        DirectoryCacheService_remove(snapshot, id);
+      }
+    }
+    return loaded;
+  });
+  if (result.status === 'error') console.warn('Directory refresh failed: ' + id);
+  return result;
+}
+
+function DirectoryService_syncDirectories(context, known) {
+  const { snapshot, registry, writer, employees } = context;
+  const items = {};
+  const active = registry ? Object.keys(registry) : snapshot.active;
+  if (writer && registry) {
     for (const id of Object.keys(snapshot.cacheKeys)) {
       if (!registry[id]) DirectoryCacheService_remove(snapshot, id);
     }
     if (JSON.stringify(active) !== JSON.stringify(snapshot.active)) DirectoryCacheService_setActive(active);
   }
   for (const id of active) {
+    // Authentication may already have loaded this directory, even with no timestamp.
+    if (id === 'directoryEmployees' && employees) {
+      items[id] = { ...employees, _source: 'sheet' };
+      continue;
+    }
     const cached = snapshot.records[id];
     if (known && cached && known[id] === cached.timestamp) continue;
-    const entry = registry[id];
-    if (cached && (!writer || entry.timestamp === cached.timestamp)) {
+    if (cached && (!registry || !writer || registry[id].timestamp === cached.timestamp)) {
       if (known) items[id] = { ...cached, _source: 'cache' };
       else console.info(id + ': unchanged');
       continue;
     }
-    const result = DirectoryService_measure(id + ' refresh', () => {
-      if (entry.status === 'error') return entry;
-      let loaded;
-      try {
-        loaded = DirectoryService_load(id, entry);
-      } catch (error) {
-        return { status: 'error', message: 'Не удалось прочитать справочник «' + entry.directory + '».' };
-      }
-      if (writer && loaded.status === 'success') {
-        if (loaded.timestamp) {
-          DirectoryService_measure(id + ' cache write', () => DirectoryCacheService_write(snapshot, id, loaded));
-        } else {
-          DirectoryCacheService_remove(snapshot, id);
-        }
-      }
-      return loaded;
-    });
-    if (result.status === 'error') console.warn('Directory refresh failed: ' + id);
+    const result = DirectoryService_loadAndCache(context, id);
     if (known) {
       items[id] = result.status === 'error' && cached
         ? { ...cached, _source: 'cache' }
         : { ...result, _source: 'sheet' };
     }
   }
-  return { status: 'success', items };
+  return items;
 }
 
 function DirectoryService_preloadCache() {
-  DirectoryService_measure('Directory preload', () => DirectoryService_refresh(null));
+  DirectoryService_measure('Directory preload', () => {
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(0)) {
+      console.info('Directory refresh skipped: another writer is active');
+      return;
+    }
+    try {
+      const snapshot = DirectoryService_measure('Directory cache read', () => DirectoryCacheService_read());
+      const context = { snapshot, writer: true };
+      DirectoryService_prepare(context, null);
+      DirectoryService_syncDirectories(context, null);
+    } finally {
+      lock.releaseLock();
+    }
+  });
 }

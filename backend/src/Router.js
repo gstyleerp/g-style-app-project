@@ -1,20 +1,49 @@
-/** Read-only Web App. Directory responses use the frontend's status/items contract. */
 function Router_handleGet(e) {
-  const params = e?.parameter || {};
-  const action = params.action || CONFIG.API.DEFAULT_GET_ACTION;
-  try {
-    switch (action) {
-      case 'getTimestamps':
-        return Response_json(DirectoryController_getTimestamps());
-      case 'syncDirectories':
-        return Response_json(DirectoryController_syncDirectories(params));
-      case 'system.hello':
-        return Response_success(SystemController_hello());
-      default:
-        return Response_failure('UNKNOWN_ACTION', 'Unknown action: ' + action);
+  return Router_respond(() => {
+    const action = e?.parameter?.action || CONFIG.API.DEFAULT_GET_ACTION;
+    if (action === 'system.hello') return SystemController_hello();
+    throw new ApiError(CONFIG.ERRORS.UNKNOWN_ACTION);
+  });
+}
+
+function Router_handlePost(e) {
+  return Router_respond(() => {
+    let request;
+    try {
+      request = JSON.parse(e?.postData?.contents);
+    } catch (error) {
+      throw new ApiError(CONFIG.ERRORS.INVALID_JSON);
     }
+    const { action, payload = {} } = request || {};
+    if (typeof action !== 'string' || !action.trim() ||
+        !payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new ApiError(CONFIG.ERRORS.INVALID_REQUEST);
+    }
+    if (!['getUser', 'getTimestamps', 'syncDirectories'].includes(action)) {
+      throw new ApiError(CONFIG.ERRORS.UNKNOWN_ACTION);
+    }
+
+    const known = action === 'syncDirectories'
+      ? DirectoryController_parseTimestamps(payload.timestamps) : undefined;
+    return AuthService_run(payload.accessToken, known, action === 'getUser', (context, user) => {
+      switch (action) {
+        case 'getUser':
+          return { user };
+        case 'getTimestamps':
+          return DirectoryController_getTimestamps(context.snapshot);
+        case 'syncDirectories':
+          return DirectoryController_syncDirectories(context, known, user);
+      }
+    });
+  });
+}
+
+function Router_respond(handle) {
+  try {
+    return Response_success(handle());
   } catch (error) {
-    console.error(error.name);
-    return Response_json({ status: 'error', message: 'Не удалось обработать запрос. Повторите попытку.' });
+    if (error instanceof ApiError) return Response_failure(error);
+    console.error('Request failed');
+    return Response_failure(CONFIG.ERRORS.INTERNAL_ERROR);
   }
 }

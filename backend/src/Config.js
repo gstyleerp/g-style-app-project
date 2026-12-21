@@ -12,8 +12,61 @@ const CONFIG = Config_deepFreeze({
   },
 
   API: {
-    // GET requests without an action are served by this directory action.
-    DEFAULT_GET_ACTION: "getTimestamps",
+    DEFAULT_GET_ACTION: "system.hello",
+  },
+
+  // Public API errors. Several validation messages share the same client-facing code.
+  ERRORS: {
+    UNAUTHORIZED: {
+      code: "UNAUTHORIZED",
+      message: "Нет доступа",
+    },
+    UNKNOWN_ACTION: {
+      code: "UNKNOWN_ACTION",
+      message: "Неизвестное действие.",
+    },
+    INVALID_JSON: {
+      code: "INVALID_REQUEST",
+      message: "Ожидается JSON.",
+    },
+    INVALID_REQUEST: {
+      code: "INVALID_REQUEST",
+      message: "Проверьте action и payload.",
+    },
+    INVALID_TIMESTAMPS: {
+      code: "INVALID_REQUEST",
+      message: "timestamps должен быть объектом с метками справочников.",
+    },
+    INTERNAL_ERROR: {
+      code: "INTERNAL_ERROR",
+      message: "Не удалось обработать запрос. Повторите попытку.",
+    },
+
+    // Per-directory errors use { status: "error", message } without an API code.
+    DIRECTORIES: {
+      DUPLICATE_KEY: id => `Повторяющийся ключ справочника: ${id}`,
+      INVALID_TIMESTAMP: name => `Некорректная метка timestamp справочника «${name}».`,
+      MISSING_RANGE: name => `Не указан диапазон: ${name}`,
+      READ_FAILED: name => `Не удалось прочитать справочник «${name}».`,
+      COLUMN_COUNT: (name, expected, actual) =>
+        `Справочник «${name}»: ожидалось колонок: ${expected}, получено: ${actual}.`,
+      INVALID_RANGE: range => `Не удалось определить начало диапазона «${range}».`,
+      EXTRA_COLUMNS: name => `Лишние столбцы в справочнике «${name}».`,
+      INVALID_FIELD: (name, row, key, type) =>
+        `Справочник «${name}», строка ${row}, поле ${key}: ожидается ${type}.`,
+
+      EMPLOYEES_NOT_ASSIGNED: "Справочник сотрудников не назначен мобильному приложению.",
+      DESCRIPTOR_COUNT: "Для типа Монитора требуется ровно одна строка с массивом координат.",
+      MISSING_DESCRIPTOR: "Для типа Монитора не заполнен массив координат.",
+      HEADERS_CHANGED: "Заголовки источника изменились во время чтения.",
+      BUILD_FAILED: (name, detail) => `Не удалось сформировать справочник «${name}». ${detail}`,
+      INVALID_DESCRIPTOR: "Некорректный формат массива координат.",
+      INVALID_FILTER: "Некорректное условие фильтрации сотрудников.",
+      INVALID_STATUS_COLUMN: key => `Условие фильтрации не указывает на единственный столбец «${key}».`,
+      OVERLAPPING_COLUMNS: "Диапазоны столбцов пересекаются.",
+      OPEN_RANGE_REQUIRED: row => `В массиве требуется открытый диапазон от строки ${row}.`,
+      COLUMNS_OUT_OF_BOUNDS: "Массив содержит столбцы вне ширины заголовков источника.",
+    },
   },
 
   // Logical tables (worksheets of the central spreadsheet).
@@ -42,6 +95,7 @@ const CONFIG = Config_deepFreeze({
     CACHE: {
       PREFIX: "SYNC_V1_",
       TTL_SEC: 21600,
+      EMPLOYEE_TTL_SEC: 3600,
       CHUNK_BYTES: 96000,
       MAX_PARTS: 999,
     },

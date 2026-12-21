@@ -7,7 +7,7 @@ function DirectoryMapperService_mapSource(result, schema, timestamp) {
   if (result.headers && result.headers.length !== fields.length) {
     return {
       status: 'error',
-      message: `Справочник «${result.directory}»: ожидалось колонок: ${fields.length}, получено: ${result.headers.length}.`
+      message: CONFIG.ERRORS.DIRECTORIES.COLUMN_COUNT(result.directory, fields.length, result.headers.length)
     };
   }
 
@@ -17,7 +17,7 @@ function DirectoryMapperService_mapSource(result, schema, timestamp) {
   if (!result.headers) {
     firstRow = SheetUtils_rangeStartRow(result.range);
     if (!firstRow) {
-      return { status: 'error', message: 'Не удалось определить начало диапазона «' + result.range + '».' };
+      return { status: 'error', message: CONFIG.ERRORS.DIRECTORIES.INVALID_RANGE(result.range) };
     }
   }
   const start = Math.max(0, schema.DATA_START_ROW - firstRow);
@@ -27,7 +27,7 @@ function DirectoryMapperService_mapSource(result, schema, timestamp) {
     const row = rows[i];
     if (!schema.COLUMN_INDEXES && row.length > fields.length &&
         row.slice(fields.length).some(DirectoryMapperService_hasValue)) {
-      return { status: 'error', message: 'Лишние столбцы в справочнике «' + result.directory + '».' };
+      return { status: 'error', message: CONFIG.ERRORS.DIRECTORIES.EXTRA_COLUMNS(result.directory) };
     }
     if (!columns.some(index => DirectoryMapperService_hasValue(row[index]))) continue;
     const record = {};
@@ -39,7 +39,7 @@ function DirectoryMapperService_mapSource(result, schema, timestamp) {
         const rowNumber = sourceRows?.[i] ?? firstRow + i;
         return {
           status: 'error',
-          message: `Справочник «${result.directory}», строка ${rowNumber}, поле ${key}: ожидается ${type}.`
+          message: CONFIG.ERRORS.DIRECTORIES.INVALID_FIELD(result.directory, rowNumber, key, type)
         };
       }
     }

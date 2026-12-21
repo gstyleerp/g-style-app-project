@@ -12,7 +12,7 @@ Mobile-first PWA: React-фронтенд + Google Apps Script бэкенд (Goog
 ```
 frontend/   React PWA (Vite)
 backend/    Apps Script (clasp, rootDir: src)
-  src/Code.js         doGet
+  src/Code.js         doGet, doPost
   src/Router.js       маршрутизация по action
   src/Controllers/    обработчики запросов
   src/Services/       бизнес-логика
@@ -23,10 +23,47 @@ backend/    Apps Script (clasp, rootDir: src)
 
 ## API
 
-Бекенд принимает только `GET <exec-url>?action=<name>&...`. Основной запрос — `syncDirectories`,
-диагностика кэша — `getTimestamps` (по умолчанию). Для проверки связи доступен `system.hello`
-с ответом `{ "success": true, "data": { "message": "...", "timestamp": "..." }, "error": null }`.
-POST-операции складского модуля и прежние действия для таблиц больше не поддерживаются.
+Публичный `GET ?action=system.hello` (также GET без параметров) проверяет связь.
+Остальные действия принимают только **POST** по HTTPS. Apps Script не передаёт произвольные
+заголовки в обработчик. Передавайте ключ только в теле, не в URL. Для прямого запроса
+из браузера используйте `Content-Type: text/plain;charset=utf-8` и JSON без дополнительных заголовков.
+
+Примеры тел запросов (каждая строка — отдельный запрос):
+
+```jsonl
+{"action":"getUser","payload":{"accessToken":"<ключ>"}}
+{"action":"getTimestamps","payload":{"accessToken":"<ключ>"}}
+{"action":"syncDirectories","payload":{"accessToken":"<ключ>"}}
+{"action":"syncDirectories","payload":{"accessToken":"<ключ>","timestamps":{"directoryVin":"2026-12-17T08:20:00.000Z"}}}
+```
+
+- `getUser` → `data.user` — профиль текущего сотрудника.
+- `getTimestamps` → `data.timestamps` — диагностика серверного кэша, не замена локальных меток клиента.
+- `syncDirectories` → `data.user` и `data.items`. При запуске приложения достаточно этого
+  одного запроса. Дополнительные обращения к `getUser` и `getTimestamps` не нужны.
+
+Для ручной проверки HEAD запустите `npm run dev` в `frontend/` и отправляйте POST
+на `http://localhost:5173/g-style-app-project/gas-api` (если Vite выбрал другой порт, замените 5173).
+Прокси добавляет OAuth редактора для доступа к /dev, а ключ сотрудника остаётся в теле запроса.
+Для production после деплоя используйте URL /exec.
+
+### Доступ сотрудников
+
+Ключи создаёт и заменяет отдельный скрипт. Значение `payload.accessToken` — непустая строка,
+совпадающая с ключом ровно одного работающего сотрудника с `accessEnabled: true`.
+Сравнение точное, без хеширования. При замене ключа или изменении доступа обновляйте
+метку сотрудников в реестре. До обновления кэша может действовать предыдущая версия.
+После перехода с версии API, выдававшей ключи, замените ранее опубликованные ключи.
+
+При неверном ключе или выключенном доступе ответ одинаковый:
+
+```json
+{"success":false,"data":null,"error":{"code":"UNAUTHORIZED","message":"Нет доступа"}}
+```
+
+Неверное тело — `INVALID_REQUEST`, неизвестное действие или неверный метод — `UNKNOWN_ACTION`.
+При недоступности данных для проверки ключа — `INTERNAL_ERROR`. Не удаляйте ключ клиента
+при ошибке сервера или сети. Проверяйте поле `success`, а не только HTTP-статус.
 
 ## Установка
 
@@ -65,33 +102,37 @@ npm run deployments                 # список деплоев и их ID
 приложения, C — метка обновления, D — ID таблицы, E — диапазон, F — целевой лист, G — стартовая
 ячейка, H — тип Монитора. Реестр и источники читаются без записи: метки в C меняет внешний скрипт.
 
-`GET ?action=syncDirectories` всегда использует тип Монитора `МОБИЛЬНЫЙ`, независимо от
+`POST syncDirectories` всегда использует тип Монитора `МОБИЛЬНЫЙ`, независимо от
 `Monitor_Type`, `monitorType` и `localization`. Возвращает только доступные этому типу источники
 с ключом из колонки B, указанным в `CONFIG.DIRECTORIES.SYNC.SCHEMAS`. Пустые и неизвестные
 ключи пропускаются без загрузки данных. В `items` и `timestamps` используются одни и те же ключи:
 `directoryEmployees`, `directoryMaterials`, `directorySkillsMatrix`,
 `directoryCarModels`, `directoryVin`, `directoryCarWash`, `directoryOpenOrders`, `directoryStock`.
 
-Первый запрос отправляйте без меток. Затем передавайте в параметре `timestamps` URL-кодированный
-JSON-объект, например `encodeURIComponent(JSON.stringify({ directoryVin: '2026-12-17T08:20:00.000Z' }))`.
+Первый запрос отправляйте без меток. Затем передавайте в `payload.timestamps`
+объект с метками успешно сохранённых справочников (строки или `null`), без повторного JSON-кодирования.
 Метки `timestamp` возвращаются в ISO 8601 UTC. Время без смещения в колонке C интерпретируется
 в часовом поясе Установочной таблицы, а не скрипта или клиента. Фронт должен передавать точную строку из ответа.
 При пустой C возвращается `timestamp: null`: запись не кэшируется, источник читается заново.
-Если изменений нет,
-ответ — `{"status":"success","items":{}}`. Пример одного изменившегося справочника (часть метаданных опущена):
+Если изменений нет, `data.items` — пустой объект, но `data.user` возвращается всегда.
+Пример одного изменившегося справочника (профиль и метаданные сокращены):
 
 ```json
 {
-  "status": "success",
-  "items": {
-    "directoryVin": {
-      "status": "success",
-      "directory": "VIN",
-      "_source": "cache",
-      "timestamp": "2026-12-17T09:00:00.000Z",
-      "data": [{ "plateNumber": "ABC123", "vin": "WVW123456789", "carBrandModel": "Volkswagen Golf" }]
+  "success": true,
+  "data": {
+    "user": { "employee": "Дима", "accessEnabled": true },
+    "items": {
+      "directoryVin": {
+        "status": "success",
+        "directory": "VIN",
+        "_source": "cache",
+        "timestamp": "2026-12-17T09:00:00.000Z",
+        "data": [{ "plateNumber": "ABC123", "vin": "WVW123456789", "carBrandModel": "Volkswagen Golf" }]
+      }
     }
-  }
+  },
+  "error": null
 }
 ```
 
@@ -103,19 +144,26 @@ JSON-объект, например `encodeURIComponent(JSON.stringify({ directo
   Если метка реестра совпала с кэшем, возвращаются готовые объекты (`_source: "cache"`).
   При изменении метки или неполной записи источник перечитывается (`_source: "sheet"`),
   даже если клиент прислал актуальную метку. Поле `_source` в кэш не записывается.
-- TTL всех ключей — 21 600 секунд. CacheService может вытеснить запись раньше.
+- TTL сотрудников — 3 600 секунд (1 час), остальных записей — 21 600 секунд. CacheService может вытеснить запись раньше.
   Данные разбиваются на части до 96 000 байт UTF-8. Сначала записываются и проверяются
   все части новой версии, затем публикуется метка и удаляются части предыдущей версии.
-- GET и минутный триггер используют `tryLock(0)` без ожидания. Только один процесс обновляет
-  кэш. Если он занят, триггер пропускает запуск, а GET возвращает нужные справочники из
-  последней полной версии. Если данных не хватает, GET читает недостающие источники
+- Запросы и минутный триггер используют `tryLock(0)` без ожидания. Только один процесс обновляет
+  кэш. Если он занят, триггер пропускает запуск, а синхронизация возвращает нужные справочники из
+  последней полной версии. Если данных не хватает, сервер читает недостающие источники
   самостоятельно, не перезаписывая кэш параллельно с другим процессом.
-- При ошибке загрузки справочника доступная предыдущая версия возвращается с её прежней
+- Если в `syncDirectories` метка `timestamps.directoryEmployees` отсутствует или отличается
+  от кэша, сервер сначала читает реестр. Когда метка в реестре изменилась, он перечитывает
+  сотрудников и только затем проверяет ключ и `accessEnabled`. Это работает и без триггера,
+  в том числе при повторном включении доступа и замене ключа. Остальные источники читаются
+  только после разрешения доступа. Если обязательная проверка реестра или чтение новой версии
+  сотрудников не удались, запрос завершается с `INTERNAL_ERROR` без данных.
+- При ошибке загрузки другого справочника доступная предыдущая версия возвращается с её прежней
   меткой и `_source: "cache"`. При ошибке чтения реестра это возможно только при полном
   кэше. Следующий запуск повторит попытку. Срок хранения старой записи не продлевается.
-- `GET ?action=getTimestamps` не читает таблицы и не прогревает кэш. Возвращает
-  `{"status":"success","timestamps":{"directoryVin":"2026-12-17T09:00:00.000Z", ...}}`
-  для всех восьми ключей. Для отсутствующей или неполной записи значение — `null`.
+- `getTimestamps` возвращает метки всех восьми ключей. Для отсутствующей или неполной
+  записи значение — `null`. При холодном кэше `getTimestamps` и `getUser` загружают из Sheets
+  только реестр и сотрудников для авторизации. При прогретом кэше `getUser` не читает данные
+  остальных справочников даже из кэша.
 - Если метки фронта и кэша совпадают, внешнее изменение станет видно после успешной
   проверки триггером или обновления другим запросом. При изменении настроек источника
   также необходимо менять метку в C.
@@ -132,8 +180,9 @@ JSON-объект, например `encodeURIComponent(JSON.stringify({ directo
 | 5 | `directoryMaterials`, `directorySkillsMatrix` |
 | 6 | `directoryEmployees`, `directoryStock` |
 
-Для сотрудников стартовая строка применяется до фильтрации по статусу «Работает». В выгрузке
-11 полей без должности, первое поле — `employee`; `accessToken` передаётся без маскирования.
+Для сотрудников стартовая строка применяется до фильтрации по статусу «Работает». В серверном кэше
+11 полей без должности, включая исходный `accessToken`. В ответах API у сотрудников и в `user`
+только 10 полей: `accessToken` исключается перед отправкой.
 Для «МОЙКИ» (`directoryCarWash`) используется только `G2:I11` исходного листа. Строки 2–3 — заголовки,
 в строках 4–11 поле `carWashRequiredService` берётся из G (объединение G:H), а `orderLimit` — из I.
 Этот блок кэшируется так же, как остальные справочники, независимо от ширины диапазона в реестре.
@@ -145,7 +194,7 @@ Sheets: формат ячейки должен показывать нужную
 
 | Справочник | Поля по типам |
 |---|---|
-| `directoryEmployees` | **string:** employee, gmail, accessToken, status · **boolean:** accessEnabled, showWorkVolume, materialWriteOff, bufferLimitsEnabled · **integer:** historyDays · **decimal:** bufferLimit, bufferAccumulated |
+| `directoryEmployees` | **string:** employee, gmail, status · **boolean:** accessEnabled, showWorkVolume, materialWriteOff, bufferLimitsEnabled · **integer:** historyDays · **decimal:** bufferLimit, bufferAccumulated |
 | `directoryMaterials` | **string:** ServiceGroup, materialName, TMCType, writeOffType · **decimal:** minStockLimit, maxStockLimit, soundproofingRetail · **boolean:** useBuffer |
 | `directorySkillsMatrix` | **boolean:** masterWriteOff, defectEnabled · **string:** ServiceGroup, Services, employee · **percent:** skillPercent, plannedCarWashMargin · **decimal:** carWasherSalary, carWashMaterialsCost |
 | `directoryCarModels` | **string:** carBrandModel |

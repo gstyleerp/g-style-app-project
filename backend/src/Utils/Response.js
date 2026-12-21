@@ -8,10 +8,10 @@ function Response_success(data) {
   return Response_json({ success: true, data: data, error: null });
 }
 
-function Response_failure(code, message) {
+function Response_failure({ code, message }) {
   return Response_json({
     success: false,
     data: null,
-    error: { code: code, message: message }
+    error: { code, message }
   });
 }

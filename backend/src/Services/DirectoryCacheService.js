@@ -10,20 +10,21 @@ function DirectoryCacheService_parse(text) {
 /** Read the active key list and manifests first, then all payloads in one batch.
  * A timestamp is never trusted without the complete corresponding payload.
  */
-function DirectoryCacheService_read(known) {
+function DirectoryCacheService_read(known, employeesOnly = false) {
   const { PREFIX, MAX_PARTS } = CONFIG.DIRECTORIES.CACHE;
   const ids = Object.keys(CONFIG.DIRECTORIES.SYNC.SCHEMAS);
+  const requested = employeesOnly ? ['directoryEmployees'] : ids;
   const records = {};
   const cacheKeys = {};
   try {
     const cache = CacheService.getScriptCache();
     const indexKey = PREFIX + 'active';
-    const headers = cache.getAll([indexKey, ...ids.map(id => PREFIX + id)]);
+    const headers = cache.getAll([indexKey, ...requested.map(id => PREFIX + id)]);
     const index = DirectoryCacheService_parse(headers[indexKey]);
     const active = Array.isArray(index) && index.every(id => ids.includes(id)) ? index : null;
     const pending = {};
     const keys = [];
-    for (const id of ids) {
+    for (const id of requested) {
       const key = PREFIX + id;
       if (!headers[key]) continue;
       cacheKeys[id] = [key];
@@ -85,7 +86,8 @@ function DirectoryCacheService_split(text) {
 
 /** Publish a new generation only after its payload. Concurrent readers cannot mix versions. */
 function DirectoryCacheService_write(snapshot, id, record) {
-  const { PREFIX, TTL_SEC, MAX_PARTS } = CONFIG.DIRECTORIES.CACHE;
+  const { PREFIX, TTL_SEC, EMPLOYEE_TTL_SEC, MAX_PARTS } = CONFIG.DIRECTORIES.CACHE;
+  const ttl = id === 'directoryEmployees' ? EMPLOYEE_TTL_SEC : TTL_SEC;
   try {
     const cache = CacheService.getScriptCache();
     const text = JSON.stringify(record);
@@ -97,7 +99,7 @@ function DirectoryCacheService_write(snapshot, id, record) {
     const keys = DirectoryCacheService_keys(id, header);
     const chunks = {};
     keys.forEach((key, index) => { chunks[key] = parts[index]; });
-    cache.putAll(chunks, TTL_SEC);
+    cache.putAll(chunks, ttl);
     // CacheService may evict parts early. Never point readers at a known incomplete generation.
     const stored = cache.getAll(keys);
     if (!keys.every(key => stored[key] === chunks[key])) {
@@ -106,12 +108,14 @@ function DirectoryCacheService_write(snapshot, id, record) {
       return;
     }
     const manifest = JSON.stringify(header);
-    cache.put(PREFIX + id, manifest, TTL_SEC);
+    cache.put(PREFIX + id, manifest, ttl);
     if (cache.get(PREFIX + id) !== manifest) {
       cache.removeAll(keys);
       console.warn('Cache manifest not published: ' + id);
       return;
     }
+    // getTimestamps must see a generation published during cold authentication.
+    snapshot.records[id] = record;
     // The manifest key is shared between generations. Only retire the previous payload.
     const previous = snapshot.cacheKeys[id]?.slice(1);
     if (previous?.length) cache.removeAll(previous);

@@ -25,7 +25,7 @@ function EmployeeDirectoryService_getData(entry, dataStartRow) {
   const directory = config.SOURCE_SHEET;
   const monitorType = CONFIG.DIRECTORIES.SYNC.MONITOR_TYPE.toLowerCase();
   if (!entry.monitorType) {
-    return { status: 'error', message: 'Справочник сотрудников не назначен мобильному приложению.' };
+    return { status: 'error', message: CONFIG.ERRORS.DIRECTORIES.EMPLOYEES_NOT_ASSIGNED };
   }
   try {
     const spreadsheetId = CONFIG.SPREADSHEET.ID;
@@ -45,11 +45,11 @@ function EmployeeDirectoryService_getData(entry, dataStartRow) {
       ]));
     const descriptors = settings.filter(row => String(row[monitorOffset] ?? '').trim().toLowerCase() === monitorType);
     if (descriptors.length !== 1) {
-      return { status: 'error', message: 'Для типа Монитора требуется ровно одна строка с массивом координат.' };
+      return { status: 'error', message: CONFIG.ERRORS.DIRECTORIES.DESCRIPTOR_COUNT };
     }
     const descriptor = String(descriptors[0][arrayOffset] ?? '').trim();
     if (!descriptor) {
-      return { status: 'error', message: 'Для типа Монитора не заполнен массив координат.' };
+      return { status: 'error', message: CONFIG.ERRORS.DIRECTORIES.MISSING_DESCRIPTOR };
     }
 
     const headers = sourceHeaders[0] || [];
@@ -81,7 +81,7 @@ function EmployeeDirectoryService_getData(entry, dataStartRow) {
       return expected.every((header, offset) => (dataHeaders[index][offset] ?? '') === (header ?? ''));
     });
     if (!headersMatch || dataHeaders[statusBlock][statusOffset] !== headers[plan.statusColumn - 1]) {
-      throw new Error('Заголовки источника изменились во время чтения.');
+      throw new Error(CONFIG.ERRORS.DIRECTORIES.HEADERS_CHANGED);
     }
 
     const result = {
@@ -115,7 +115,7 @@ function EmployeeDirectoryService_getData(entry, dataStartRow) {
 
     return result;
   } catch (error) {
-    return { status: 'error', message: 'Не удалось сформировать справочник «' + directory + '». ' + error.message };
+    return { status: 'error', message: CONFIG.ERRORS.DIRECTORIES.BUILD_FAILED(directory, error.message) };
   }
 }
 
@@ -129,7 +129,7 @@ function EmployeeDirectoryService_getData(entry, dataStartRow) {
 function EmployeeDirectoryService_parseDescriptor(descriptor, headers, config) {
   const blocks = descriptor.split('}, ' + config.FILTER_LABEL + '{');
   if (blocks.length !== 2 || !blocks[0].startsWith('{') || !blocks[1].endsWith('}')) {
-    throw new Error('Некорректный формат массива координат.');
+    throw new Error(CONFIG.ERRORS.DIRECTORIES.INVALID_DESCRIPTOR);
   }
 
   const ranges = blocks[0].slice(1).split(config.RANGE_SEPARATOR)
@@ -137,7 +137,7 @@ function EmployeeDirectoryService_parseDescriptor(descriptor, headers, config) {
   const filter = blocks[1].slice(0, -1).split(config.FILTER_SEPARATOR);
   const expectedValue = '"' + config.FILTER_KEY.replace(/"/g, '""') + '"';
   if (filter.length !== 2 || filter[1] !== expectedValue) {
-    throw new Error('Некорректное условие фильтрации сотрудников.');
+    throw new Error(CONFIG.ERRORS.DIRECTORIES.INVALID_FILTER);
   }
 
   const statusRange = EmployeeDirectoryService_parseRange(filter[0], config, headers.length);
@@ -146,13 +146,13 @@ function EmployeeDirectoryService_parseDescriptor(descriptor, headers, config) {
   );
   if (statusColumns.length !== 1 || statusColumns[0] !== statusRange.start ||
       statusRange.start !== statusRange.end) {
-    throw new Error('Условие фильтрации не указывает на единственный столбец «' + config.STATUS_KEY + '».');
+    throw new Error(CONFIG.ERRORS.DIRECTORIES.INVALID_STATUS_COLUMN(config.STATUS_KEY));
   }
 
   const columns = new Set();
   for (const range of ranges) {
     for (let column = range.start; column <= range.end; column++) {
-      if (columns.has(column)) throw new Error('Диапазоны столбцов пересекаются.');
+      if (columns.has(column)) throw new Error(CONFIG.ERRORS.DIRECTORIES.OVERLAPPING_COLUMNS);
       columns.add(column);
     }
   }
@@ -163,13 +163,13 @@ function EmployeeDirectoryService_parseDescriptor(descriptor, headers, config) {
 function EmployeeDirectoryService_parseRange(address, config, sourceWidth) {
   const match = /^([A-Z]+)([1-9]\d*):([A-Z]+)$/.exec(address);
   if (!match || Number(match[2]) !== config.SOURCE_START_ROW) {
-    throw new Error('В массиве требуется открытый диапазон от строки ' + config.SOURCE_START_ROW + '.');
+    throw new Error(CONFIG.ERRORS.DIRECTORIES.OPEN_RANGE_REQUIRED(config.SOURCE_START_ROW));
   }
   const sheetPrefix = SheetUtils_sheetPrefix(config.SOURCE_SHEET);
   const start = SheetUtils_parseStartCell(sheetPrefix + match[1] + match[2]).col;
   const end = SheetUtils_parseStartCell(sheetPrefix + match[3] + match[2]).col;
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || end > sourceWidth) {
-    throw new Error('Массив содержит столбцы вне ширины заголовков источника.');
+    throw new Error(CONFIG.ERRORS.DIRECTORIES.COLUMNS_OUT_OF_BOUNDS);
   }
   return { start: start, end: end };
 }
