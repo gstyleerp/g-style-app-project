@@ -1,10 +1,12 @@
 import type { ButtonHTMLAttributes } from "react";
 import { cx } from "../../utils/cx";
+import { Loader } from "./Loader";
 
 type ButtonVariant = "primary" | "secondary";
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
+  loading?: boolean;
 }
 
 const variants: Record<ButtonVariant, string> = {
@@ -16,17 +18,25 @@ export function Button({
   variant = "secondary",
   className,
   type = "button",
+  loading = false,
+  disabled,
+  children,
   ...props
 }: ButtonProps) {
   return (
     <button
       type={type}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
       className={cx(
         "h-12 cursor-pointer rounded-[11px] border font-normal",
         variants[variant],
+        loading && "flex items-center justify-center disabled:cursor-wait",
         className,
       )}
       {...props}
-    />
+    >
+      {loading ? <Loader variant="button" /> : children}
+    </button>
   );
 }

@@ -50,6 +50,7 @@ export function WorksPage() {
   };
 
   const onSubmit = (values: WorksFormValues) => {
+    if (!user) return;
     const { date, time } = formatDateTime(new Date());
     const { materialCount, kosyakAmount } = summarizeMaterials(values.materials);
 
@@ -59,7 +60,7 @@ export function WorksPage() {
       kind: "work",
       date,
       time,
-      employees: [user.lastName, ...values.partners],
+      employees: [user.employee, ...values.partners],
       workName: values.work,
       hasKosyak: values.materials.some((material) => material.kosyak),
       amount: parseNumber(values.workPrice),

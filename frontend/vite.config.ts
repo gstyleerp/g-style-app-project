@@ -1,9 +1,27 @@
-import { defineConfig, loadEnv } from "vite";
+import { defineConfig, loadEnv, type PreviewServer, type ViteDevServer } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
 import { gasDevProxy } from "./vite.dev-proxy.ts";
 import { spaFallback404 } from "./vite.spa-fallback.ts";
+
+function redirectBase(server: ViteDevServer | PreviewServer) {
+  const { base } = server.config;
+  if (base === "/") return;
+  const withoutSlash = base.slice(0, -1);
+
+  server.middlewares.use((req, res, next) => {
+    const url = req.url ?? "";
+    if (url !== withoutSlash && !url.startsWith(withoutSlash + "?")) return next();
+
+    // Сохраняем исходную строку параметров, включая ключ входа.
+    res.writeHead(307, {
+      Location: base + url.slice(withoutSlash.length),
+      "Cache-Control": "no-store",
+    });
+    res.end();
+  });
+}
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, ".", "");
@@ -12,6 +30,11 @@ export default defineConfig(({ mode }) => {
   return {
     base,
     plugins: [
+      {
+        name: "redirect-base-slash",
+        configureServer: redirectBase,
+        configurePreviewServer: redirectBase,
+      },
       react(),
       tailwindcss(),
       ...(env.GAS_DEV_URL ? [gasDevProxy(env.GAS_DEV_URL)] : []),

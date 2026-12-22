@@ -19,6 +19,10 @@ export function readDraft<T>(key: DraftKey, fallback: T): T {
   return (useDraftStore.getState().drafts[key] as T | undefined) ?? fallback;
 }
 
+export function clearDrafts() {
+  useDraftStore.setState({ drafts: {} });
+}
+
 // В макете экраны только скрываются, поэтому введённые данные переживают смену вкладки.
 export function useSaveDraftOnUnmount<T extends FieldValues>(
   key: DraftKey,

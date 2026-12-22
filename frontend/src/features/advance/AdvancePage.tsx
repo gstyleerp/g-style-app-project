@@ -36,6 +36,7 @@ export function AdvancePage() {
   useSaveDraftOnUnmount("advance", form);
 
   const onSubmit = (values: AdvanceFormValues) => {
+    if (!user) return;
     const { date, time } = formatDateTime(new Date());
     const cash = isPositiveNumber(values.cash) ? parseNumber(values.cash) : 0;
 
@@ -44,7 +45,7 @@ export function AdvancePage() {
       kind: "advance",
       date,
       time,
-      employees: [user.lastName],
+      employees: [user.employee],
       workName: "Аванс",
       hasKosyak: false,
       amount: cash + (materialsTotal(values.materials) ?? 0),

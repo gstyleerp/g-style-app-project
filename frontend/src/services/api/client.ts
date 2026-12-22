@@ -29,11 +29,14 @@ function isApiResponse(value: unknown): value is ApiResponse<unknown> {
   );
 }
 
-async function parseResponse<T>(response: Response): Promise<T> {
+async function parseResponse<T>(response: Response, signal?: AbortSignal): Promise<T> {
   let payload: unknown;
   try {
     payload = await response.json();
   } catch {
+    if (signal?.aborted) {
+      throw new ApiRequestError({ code: "NETWORK_ERROR", message: "Request timed out" });
+    }
     throw new ApiRequestError({
       code: "INVALID_RESPONSE",
       message: "Server returned an invalid response",
@@ -78,10 +81,12 @@ export async function apiGet<T>(
 
 // Content-Type: text/plain тоже "simple request"; Apps Script читает тело из e.postData.contents.
 export async function apiPost<T>(action: string, payload: unknown = {}): Promise<T> {
+  const signal = AbortSignal.timeout(20_000);
   const response = await send(getApiUrl(), {
     method: "POST",
+    signal,
     headers: { "Content-Type": "text/plain;charset=utf-8" },
     body: JSON.stringify({ action, payload }),
   });
-  return parseResponse<T>(response);
+  return parseResponse<T>(response, signal);
 }

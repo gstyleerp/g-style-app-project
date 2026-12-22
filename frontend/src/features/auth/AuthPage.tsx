@@ -1,0 +1,93 @@
+import { zodResolver } from "@hookform/resolvers/zod";
+import { ClipboardPaste } from "lucide-react";
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { PersonIcon } from "../../assets/icons";
+import logo from "../../assets/images/logo.png";
+import { Button } from "../../components/ui/Button";
+import { Card } from "../../components/ui/Card";
+import { FormField } from "../../components/ui/FormField";
+import { SectionTitle } from "../../components/ui/SectionTitle";
+import { TextInput } from "../../components/ui/TextInput";
+import { useSessionStore } from "../../store/useSessionStore";
+import { authSchema, type AuthFormValues } from "./authSchema";
+
+export function AuthPage() {
+  const { status, error, login, clearError } = useSessionStore();
+  const [pasting, setPasting] = useState(false);
+  const { register, handleSubmit, setValue, setError, setFocus, formState } =
+    useForm<AuthFormValues>({
+      resolver: zodResolver(authSchema),
+      defaultValues: { accessToken: "" },
+    });
+  const submitting = status === "submitting" || formState.isSubmitting;
+  const message = formState.errors.accessToken?.message ?? error;
+  const submit = handleSubmit(({ accessToken }) => login(accessToken));
+
+  async function pasteKey() {
+    clearError();
+    setPasting(true);
+    let text: string;
+    try {
+      text = await navigator.clipboard.readText();
+    } catch {
+      setError("accessToken", {
+        message: "Не удалось прочитать буфер. Вставьте ключ вручную.",
+      });
+      setFocus("accessToken");
+      return;
+    } finally {
+      setPasting(false);
+    }
+    setValue("accessToken", text.trim(), { shouldDirty: true });
+    await submit();
+  }
+
+  return (
+    <main className="app-shell flex min-h-dvh w-[min(100%,440px)] flex-col items-center justify-center gap-7 px-5 py-8 narrow:px-3">
+      <img src={logo} alt="G-STYLE MD" className="w-44" />
+      <Card className="w-full">
+        <SectionTitle icon={<PersonIcon />}>Авторизация</SectionTitle>
+        <form noValidate onSubmit={submit}>
+          <FormField htmlFor="accessToken" error={message}>
+            <div className="relative">
+              <TextInput
+                {...register("accessToken", { onChange: clearError })}
+                id="accessToken"
+                type="password"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                enterKeyHint="go"
+                placeholder="введите ключ"
+                aria-label="Ключ доступа"
+                aria-invalid={!!message}
+                aria-describedby={message ? "accessToken-error" : undefined}
+                disabled={submitting}
+                className="pr-12! text-base!"
+              />
+              <button
+                type="button"
+                aria-label="Вставить ключ и войти"
+                disabled={submitting || pasting}
+                onClick={pasteKey}
+                className="absolute inset-y-0 right-0 flex w-11 cursor-pointer items-center justify-center rounded-[10px] text-muted active:text-accent disabled:opacity-50"
+              >
+                <ClipboardPaste aria-hidden="true" size={20} strokeWidth={1.75} />
+              </button>
+            </div>
+          </FormField>
+          <Button
+            type="submit"
+            variant="primary"
+            loading={submitting}
+            disabled={pasting}
+            className="w-full"
+          >
+            Войти
+          </Button>
+        </form>
+      </Card>
+    </main>
+  );
+}

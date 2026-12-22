@@ -1,7 +1,11 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app/App";
+import { useSessionStore } from "./store/useSessionStore";
 import "./styles/index.css";
+
+// До BrowserRouter и вне StrictMode: убираем ключ из URL и запускаем один запрос.
+useSessionStore.getState().initialize();
 
 createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
