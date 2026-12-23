@@ -1,11 +1,6 @@
 import { z } from "zod";
+import { ERROR_MESSAGES } from "../../config/errors";
 import { isPositiveNumber } from "../../utils/format";
-
-export const materialMessages = {
-  name: "Выберите материал",
-  qty: "Укажите количество",
-  nr: "Выберите NR",
-} as const;
 
 export const materialSchema = z
   .object({
@@ -17,13 +12,25 @@ export const materialSchema = z
   .superRefine((item, ctx) => {
     if (isMaterialEmpty(item)) return;
     if (!item.name) {
-      ctx.addIssue({ code: "custom", path: ["name"], message: materialMessages.name });
+      ctx.addIssue({
+        code: "custom",
+        path: ["name"],
+        message: ERROR_MESSAGES.MATERIAL_REQUIRED,
+      });
     }
     if (!isPositiveNumber(item.qty)) {
-      ctx.addIssue({ code: "custom", path: ["qty"], message: materialMessages.qty });
+      ctx.addIssue({
+        code: "custom",
+        path: ["qty"],
+        message: ERROR_MESSAGES.INVALID_QUANTITY,
+      });
     }
     if (!item.nr) {
-      ctx.addIssue({ code: "custom", path: ["nr"], message: materialMessages.nr });
+      ctx.addIssue({
+        code: "custom",
+        path: ["nr"],
+        message: ERROR_MESSAGES.NR_REQUIRED,
+      });
     }
   });
 

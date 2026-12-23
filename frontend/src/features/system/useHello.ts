@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ERROR_MESSAGES } from "../../config/errors";
 import { systemApi } from "../../services/api/endpoints";
 import type { HelloData } from "../../services/api/types";
 
@@ -21,7 +22,7 @@ export function useHello(): HelloState {
         if (!cancelled) {
           setState({
             status: "error",
-            message: error instanceof Error ? error.message : "Unknown error",
+            message: error instanceof Error ? error.message : ERROR_MESSAGES.UNKNOWN_ERROR,
           });
         }
       });

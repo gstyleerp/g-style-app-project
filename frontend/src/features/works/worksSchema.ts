@@ -1,20 +1,8 @@
 import type { FieldErrors } from "react-hook-form";
 import { z } from "zod";
+import { ERROR_MESSAGES } from "../../config/errors";
 import { isPositiveNumber } from "../../utils/format";
 import { createEmptyMaterial, materialSchema } from "../materials/materialSchema";
-
-export const worksMessages = {
-  vehicle: "Укажите автомобиль",
-  model: "Выберите марку и модель",
-  work: "Выберите работу",
-  price: "Укажите стоимость",
-} as const;
-
-export const worksToasts = {
-  vehicle: "Укажите автомобиль",
-  main: "Укажите марку, работу и стоимость",
-  materials: "Проверьте заполнение материалов",
-} as const;
 
 export const worksSchema = z
   .object({
@@ -31,16 +19,32 @@ export const worksSchema = z
   })
   .superRefine((values, ctx) => {
     if (!values.plate.trim() && !values.vin.trim()) {
-      ctx.addIssue({ code: "custom", path: ["plate"], message: worksMessages.vehicle });
+      ctx.addIssue({
+        code: "custom",
+        path: ["plate"],
+        message: ERROR_MESSAGES.VEHICLE_REQUIRED,
+      });
     }
     if (!values.model) {
-      ctx.addIssue({ code: "custom", path: ["model"], message: worksMessages.model });
+      ctx.addIssue({
+        code: "custom",
+        path: ["model"],
+        message: ERROR_MESSAGES.MODEL_REQUIRED,
+      });
     }
     if (!values.work) {
-      ctx.addIssue({ code: "custom", path: ["work"], message: worksMessages.work });
+      ctx.addIssue({
+        code: "custom",
+        path: ["work"],
+        message: ERROR_MESSAGES.WORK_REQUIRED,
+      });
     }
     if (!isPositiveNumber(values.workPrice)) {
-      ctx.addIssue({ code: "custom", path: ["workPrice"], message: worksMessages.price });
+      ctx.addIssue({
+        code: "custom",
+        path: ["workPrice"],
+        message: ERROR_MESSAGES.INVALID_WORK_PRICE,
+      });
     }
   });
 
@@ -61,7 +65,7 @@ export const createWorksDefaults = (partners: string[]): WorksFormValues => ({
 
 // Тост показывает только первую группу ошибок — как в прототипе.
 export function getWorksToast(errors: FieldErrors<WorksFormValues>): string {
-  if (errors.plate) return worksToasts.vehicle;
-  if (errors.model || errors.work || errors.workPrice) return worksToasts.main;
-  return worksToasts.materials;
+  if (errors.plate) return ERROR_MESSAGES.VEHICLE_REQUIRED;
+  if (errors.model || errors.work || errors.workPrice) return ERROR_MESSAGES.INVALID_WORK_DETAILS;
+  return ERROR_MESSAGES.INVALID_MATERIALS;
 }

@@ -4,12 +4,13 @@ import { Button } from "../components/ui/Button";
 import { Loader } from "../components/ui/Loader";
 import { AdvancePage } from "../features/advance/AdvancePage";
 import { AuthPage } from "../features/auth/AuthPage";
+import { LogoutButton } from "../features/auth/LogoutButton";
 import { HistoryPage } from "../features/history/HistoryPage";
 import { WorksPage } from "../features/works/WorksPage";
 import { useSessionStore } from "../store/useSessionStore";
 
 export function App() {
-  const { status, error, retry, logout } = useSessionStore();
+  const { status, error, retry } = useSessionStore();
   if (status === "loading") {
     return <Loader variant="fullscreen" label="Загрузка справочников" />;
   }
@@ -18,7 +19,7 @@ export function App() {
       <main className="app-shell flex w-[min(100%,440px)] flex-col justify-center gap-3 px-5 text-center">
         <p role="alert" className="mb-2 text-sm">{error}</p>
         <Button variant="primary" onClick={retry}>Повторить</Button>
-        <Button onClick={logout}>Выйти</Button>
+        <LogoutButton />
       </main>
     );
   }

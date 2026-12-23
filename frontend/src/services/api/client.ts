@@ -1,3 +1,4 @@
+import { API_ERRORS } from "../../config/errors";
 import type { ApiError, ApiResponse } from "./types";
 
 export class ApiRequestError extends Error {
@@ -13,10 +14,7 @@ export class ApiRequestError extends Error {
 function getApiUrl(): string {
   const url = import.meta.env.VITE_API_URL;
   if (!url) {
-    throw new ApiRequestError({
-      code: "CONFIG_ERROR",
-      message: "VITE_API_URL is not configured",
-    });
+    throw new ApiRequestError(API_ERRORS.CONFIG_ERROR);
   }
   return url;
 }
@@ -35,18 +33,18 @@ async function parseResponse<T>(response: Response, signal?: AbortSignal): Promi
     payload = await response.json();
   } catch {
     if (signal?.aborted) {
-      throw new ApiRequestError({ code: "NETWORK_ERROR", message: "Request timed out" });
+      throw new ApiRequestError({
+        code: API_ERRORS.NETWORK_ERROR.code,
+        message: API_ERRORS.NETWORK_ERROR.timeoutMessage,
+      });
     }
-    throw new ApiRequestError({
-      code: "INVALID_RESPONSE",
-      message: "Server returned an invalid response",
-    });
+    throw new ApiRequestError(API_ERRORS.INVALID_RESPONSE);
   }
 
   if (!isApiResponse(payload)) {
     throw new ApiRequestError({
-      code: "INVALID_RESPONSE",
-      message: "Server returned an unexpected response format",
+      code: API_ERRORS.INVALID_RESPONSE.code,
+      message: API_ERRORS.INVALID_RESPONSE.formatMessage,
     });
   }
   if (!payload.success) {
@@ -59,10 +57,7 @@ async function send(url: string, init?: RequestInit): Promise<Response> {
   try {
     return await fetch(url, init);
   } catch {
-    throw new ApiRequestError({
-      code: "NETWORK_ERROR",
-      message: "Unable to reach the server",
-    });
+    throw new ApiRequestError(API_ERRORS.NETWORK_ERROR);
   }
 }
 

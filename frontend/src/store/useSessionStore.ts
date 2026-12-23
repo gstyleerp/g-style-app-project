@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { API_ERRORS, ERROR_MESSAGES } from "../config/errors";
 import { authSchema } from "../features/auth/authSchema";
 import { useWorksStore } from "../features/works/useWorksStore";
 import { clearDrafts } from "../hooks/useFormDraft";
@@ -13,7 +14,6 @@ import { useHistoryStore } from "./useHistoryStore";
 import { useToastStore } from "./useToastStore";
 
 const tokenKey = "g-style.accessToken";
-const storageError = "Хранилище недоступно. Проверьте настройки браузера.";
 
 interface SessionState {
   user: SyncData["user"] | null;
@@ -51,7 +51,7 @@ export const useSessionStore = create<SessionState>()((set, get) => {
     generation++;
     set({ user: null, status: "guest", error, retry: undefined });
     clearDirectories().catch(() => {
-      if (get().status === "guest") set({ error: "Не удалось очистить кеш справочников." });
+      if (get().status === "guest") set({ error: ERROR_MESSAGES.CACHE_CLEAR_FAILED });
     });
   }
 
@@ -59,7 +59,7 @@ export const useSessionStore = create<SessionState>()((set, get) => {
     try {
       localStorage.removeItem(tokenKey);
     } catch {
-      return showGuest(storageError);
+      return showGuest(ERROR_MESSAGES.STORAGE_UNAVAILABLE);
     }
     showGuest(error);
   }
@@ -95,7 +95,7 @@ export const useSessionStore = create<SessionState>()((set, get) => {
         await saveDirectories(items);
         if (current !== generation) return;
       }
-      if (partial) return fail("Не все справочники загрузились. Попробуйте ещё раз.");
+      if (partial) return fail(ERROR_MESSAGES.DIRECTORIES_INCOMPLETE);
 
       localStorage.setItem(tokenKey, token);
       // Учитываем и черновики, сохранённые при размонтировании прошлого экрана.
@@ -103,16 +103,16 @@ export const useSessionStore = create<SessionState>()((set, get) => {
       set({ user, status: "authenticated" });
     } catch (error) {
       if (current !== generation) return;
-      if (error instanceof DOMException) return fail(storageError);
+      if (error instanceof DOMException) return fail(ERROR_MESSAGES.STORAGE_UNAVAILABLE);
       if (error instanceof ApiRequestError) {
-        if (error.code === "UNAUTHORIZED") {
-          return signOut("Нет доступа. Проверьте ключ.");
+        if (error.code === API_ERRORS.UNAUTHORIZED.code) {
+          return signOut(API_ERRORS.UNAUTHORIZED.message);
         }
-        if (error.code === "NETWORK_ERROR") {
-          return fail("Ошибка сети. Проверьте подключение и повторите попытку.");
+        if (error.code === API_ERRORS.NETWORK_ERROR.code) {
+          return fail(API_ERRORS.NETWORK_ERROR.message);
         }
       }
-      fail("Не удалось загрузить справочники. Попробуйте ещё раз.");
+      fail(ERROR_MESSAGES.DIRECTORIES_LOAD_FAILED);
     }
   }
 
@@ -125,7 +125,7 @@ export const useSessionStore = create<SessionState>()((set, get) => {
       try {
         accessToken = localStorage.getItem(tokenKey) || linkToken;
       } catch {
-        return showGuest(storageError);
+        return showGuest(ERROR_MESSAGES.STORAGE_UNAVAILABLE);
       }
       // Закрытие страницы сразу после выхода могло прервать транзакцию очистки.
       if (!accessToken) return showGuest();

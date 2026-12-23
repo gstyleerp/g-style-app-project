@@ -9,6 +9,7 @@ import { Card } from "../../components/ui/Card";
 import { FormField } from "../../components/ui/FormField";
 import { SectionTitle } from "../../components/ui/SectionTitle";
 import { TextInput } from "../../components/ui/TextInput";
+import { ERROR_MESSAGES } from "../../config/errors";
 import { useSessionStore } from "../../store/useSessionStore";
 import { authSchema, type AuthFormValues } from "./authSchema";
 
@@ -32,7 +33,7 @@ export function AuthPage() {
       text = await navigator.clipboard.readText();
     } catch {
       setError("accessToken", {
-        message: "Не удалось прочитать буфер. Вставьте ключ вручную.",
+        message: ERROR_MESSAGES.CLIPBOARD_READ_FAILED,
       });
       setFocus("accessToken");
       return;

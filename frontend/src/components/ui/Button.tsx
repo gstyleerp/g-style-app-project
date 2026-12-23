@@ -2,7 +2,7 @@ import type { ButtonHTMLAttributes } from "react";
 import { cx } from "../../utils/cx";
 import { Loader } from "./Loader";
 
-type ButtonVariant = "primary" | "secondary";
+export type ButtonVariant = "primary" | "secondary" | "danger";
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
@@ -12,6 +12,7 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 const variants: Record<ButtonVariant, string> = {
   primary: "border-accent-edge bg-accent-strong text-[#11161d]",
   secondary: "border-surface-line bg-[#141d2a] text-[#e5ebf4]",
+  danger: "border-danger bg-[#c42b26] text-white active:bg-[#a62320]",
 };
 
 export function Button({
