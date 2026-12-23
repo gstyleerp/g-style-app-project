@@ -1,0 +1,20 @@
+{
+  "name": "g-style-app-project",
+  "private": true,
+  "scripts": {
+    "setup": "cd frontend && npm install && cd ../backend && npm install",
+    "check": "npm test && npm run build",
+
+    "dev": "npm --prefix frontend run dev --",
+    "dev:exec": "npm --prefix frontend run dev:exec --",
+    "build": "npm --prefix frontend run build --",
+    "preview": "npm --prefix frontend run preview --",
+
+    "test": "npm --prefix backend test --",
+    "login": "npm --prefix backend run login --",
+    "push": "npm --prefix backend run push --",
+    "deploy": "npm --prefix backend run deploy --",
+    "deployments": "npm --prefix backend run deployments --",
+    "open": "npm --prefix backend run open --"
+  }
+}

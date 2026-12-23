@@ -10,6 +10,7 @@ Mobile-first PWA: React-фронтенд + Google Apps Script бэкенд (Goog
 ## Структура
 
 ```
+package.json  Команды для запуска из корня проекта
 frontend/   React PWA (Vite)
 backend/    Apps Script (clasp, rootDir: src)
   src/Code.js         doGet, doPost
@@ -67,10 +68,38 @@ backend/    Apps Script (clasp, rootDir: src)
 
 ## Установка
 
+Из корня проекта выполните `npm run setup`. Команда запускает `npm install` сначала
+в `frontend/`, затем в `backend/`. У каждого проекта остаются свои зависимости и
+свой `package-lock.json`. Отдельный `npm install` в корне не нужен.
+
+Можно по-прежнему установить зависимости вручную:
+
 ```bash
 cd frontend && npm install
 cd ../backend && npm install
 ```
+
+## Команды из корня проекта
+
+Корневой `package.json` запускает существующие скрипты через `npm --prefix`.
+Все команды по-прежнему работают и в соответствующих каталогах.
+
+| Команда | Что делает |
+| --- | --- |
+| `npm run dev` | Запускает Vite с прокси к HEAD (`/dev`) |
+| `npm run dev:exec` | Запускает Vite с production API (`/exec`) |
+| `npm run build` | Проверяет типы и собирает фронтенд |
+| `npm run preview` | Показывает собранный фронтенд локально |
+| `npm test` | Запускает локальные тесты бэкенда |
+| `npm run check` | Запускает тесты бэкенда и, если они прошли, сборку фронтенда. Ничего не публикует |
+| `npm run login` | Авторизует clasp через Google |
+| `npm run push` | Загружает код бэкенда в HEAD (`/dev`) |
+| `npm run deploy` | **Обновляет production-деплой** бэкенда (`/exec`) |
+| `npm run deployments` | Выводит список деплоев Apps Script |
+| `npm run open` | Открывает проект в редакторе Apps Script |
+
+Аргументы передавайте после `--`, например `npm run dev -- --port 5195`
+или `npm run deploy -- -d "что изменилось"`.
 
 ## Backend (Apps Script + clasp)
 
