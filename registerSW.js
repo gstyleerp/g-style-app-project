@@ -1,0 +1,1 @@
+if('serviceWorker' in navigator) {window.addEventListener('load', () => {navigator.serviceWorker.register('/g-style-app-project/sw.js', { scope: '/g-style-app-project/' })})}
