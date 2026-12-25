@@ -90,6 +90,7 @@ cd ../backend && npm install
 | `npm run dev:exec` | Запускает Vite с production API (`/exec`) |
 | `npm run build` | Проверяет типы и собирает фронтенд |
 | `npm run preview` | Показывает собранный фронтенд локально |
+| `npm run deploy:front` | Собирает фронтенд и публикует его на GitHub Pages |
 | `npm test` | Запускает локальные тесты бэкенда |
 | `npm run check` | Запускает тесты бэкенда и, если они прошли, сборку фронтенда. Ничего не публикует |
 | `npm run login` | Авторизует clasp через Google |
@@ -350,4 +351,30 @@ URL бэкенда берётся из gitignored-файлов режима (с�
 
 ## Деплой frontend
 
-Планируется GitHub Pages (`dist/`) через GitHub Actions; workflow пока не настроен.
+Публикация на [GitHub Pages](https://gstyleerp.github.io/g-style-app-project/) запускается
+вручную из корня проекта:
+
+```bash
+npm run deploy:front
+```
+
+Команда собирает **локальную** версию фронтенда, включая незакоммиченные изменения.
+Только после успешной сборки `gh-pages` создаёт коммит с содержимым `frontend/dist/`
+и файлом `.nojekyll` и отправляет его в ветку `gh-pages` на `origin`.
+Переключать ветки не нужно. Обычный push в `master` не обновляет сайт.
+Команда `npm run deploy` **из корня** по-прежнему публикует только бэкенд.
+
+### Первая публикация
+
+1. Установите зависимости (`npm run setup`), проверьте доступ на запись в `origin`
+   и адрес production API (`VITE_API_URL` с окончанием `/exec` в `frontend/.env.production.local`).
+   Базовый путь по умолчанию — `/g-style-app-project/`.
+2. Запустите `npm run deploy:front`. Ветка `gh-pages` появится на GitHub автоматически.
+   Не создавайте её из `master`.
+3. В [Settings → Pages](https://github.com/gstyleerp/g-style-app-project/settings/pages)
+   выберите **Deploy from a branch → gh-pages → / (root)** и нажмите **Save**.
+4. Дождитесь публикации и проверьте вход в приложение и обновление страницы на вложенном маршруте.
+
+Для следующих публикаций достаточно повторить `npm run deploy:front`.
+Собственный workflow не нужен: GitHub Pages обрабатывает обновления ветки `gh-pages`
+встроенным процессом, статус которого виден на вкладке **Actions**.
