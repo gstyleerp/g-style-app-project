@@ -13,7 +13,7 @@ export function AppLayout() {
 
   return (
     <>
-      <div className="app-shell relative min-h-dvh w-[min(100%,440px)] border-x border-[#111827] px-2.25 pt-2.5 pb-[calc(60px+env(safe-area-inset-bottom))] narrow:px-1.5">
+      <div className="app-shell relative w-[min(100%,440px)] border-x border-[#111827] px-2.25 pt-2.5 pb-[calc(60px+env(safe-area-inset-bottom))] narrow:px-1.5">
         <TopBar />
         <main>
           <Outlet />

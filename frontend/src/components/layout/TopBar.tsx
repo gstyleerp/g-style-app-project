@@ -1,4 +1,4 @@
-import logo from "../../assets/images/logo.png";
+import { AppLogo } from "../ui/AppLogo";
 import { LogoutButton } from "../../features/auth/LogoutButton";
 import { useSessionStore } from "../../store/useSessionStore";
 
@@ -7,13 +7,7 @@ export function TopBar() {
 
   return (
     <header className="mb-3.5 flex min-h-12.5 items-center justify-between gap-3 border-b border-accent px-0.5 pt-0.5 pb-2.5">
-      <div className="flex items-center gap-2">
-        <img
-          src={logo}
-          alt="G-STYLE MD"
-          className="h-7.25 w-30.5 object-contain narrow:w-26.25"
-        />
-      </div>
+      <AppLogo compact />
       <LogoutButton employee={user?.employee} />
     </header>
   );

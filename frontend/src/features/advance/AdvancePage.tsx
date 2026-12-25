@@ -1,3 +1,4 @@
+import { advanceFields } from "../../config/fields";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { FormProvider, useForm } from "react-hook-form";
@@ -26,9 +27,7 @@ export function AdvancePage() {
   const user = useSessionStore((state) => state.user);
   const addAdvance = useHistoryStore((state) => state.addAdvance);
 
-  const [defaultValues] = useState(() =>
-    readDraft("advance", createAdvanceDefaults()),
-  );
+  const [defaultValues] = useState(() => readDraft("advance", createAdvanceDefaults()));
   const form = useForm<AdvanceFormValues>({
     resolver: zodResolver(advanceSchema),
     defaultValues,
@@ -63,25 +62,28 @@ export function AdvancePage() {
       <FormProvider {...form}>
         <form
           noValidate
-          onSubmit={form.handleSubmit(onSubmit, (errors) =>
-            notify(getAdvanceToast(errors)),
-          )}
+          onSubmit={form.handleSubmit(onSubmit, (errors) => notify(getAdvanceToast(errors)))}
         >
           <AdvanceMoneyCard />
           <AdvanceMaterialsCard />
           <Card>
-            <FormField label="Комментарий:" htmlFor="advanceComment">
+            <FormField
+              label="Комментарий:"
+              htmlFor="advanceComment"
+              required={advanceFields.comment.required}
+              error={form.formState.errors.comment?.message}
+            >
               <TextArea
                 id="advanceComment"
+                required={advanceFields.comment.required}
+                aria-invalid={!!form.formState.errors.comment}
                 placeholder="--- Введите комментарий ---"
                 {...form.register("comment")}
               />
             </FormField>
           </Card>
           <div className="mt-1 grid grid-cols-2 gap-3">
-            <Button onClick={() => form.reset(createAdvanceDefaults())}>
-              Сбросить
-            </Button>
+            <Button onClick={() => form.reset(createAdvanceDefaults())}>Сбросить</Button>
             <Button type="submit" variant="primary">
               Сохранить
             </Button>

@@ -23,12 +23,22 @@ function redirectBase(server: ViteDevServer | PreviewServer) {
   });
 }
 
-export default defineConfig(({ mode }) => {
+function buildVersion(now: Date) {
+  const two = (value: number) => String(value).padStart(2, "0");
+  const date = [now.getFullYear() % 100, now.getMonth() + 1, now.getDate()].map(two);
+  const time = [now.getHours(), now.getMinutes(), now.getSeconds()].map(two);
+  return `v${date.join(".")}-${time.join("")}`;
+}
+
+export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, ".", "");
   const base = env.VITE_APP_BASE_PATH || "/g-style-app-project/";
+  const version = command === "build" ? buildVersion(new Date()) : "dev";
+  if (command === "build") console.log("G-Style:", version);
 
   return {
     base,
+    define: { __APP_VERSION__: JSON.stringify(version) },
     plugins: [
       {
         name: "redirect-base-slash",
@@ -41,7 +51,7 @@ export default defineConfig(({ mode }) => {
       spaFallback404(base),
       VitePWA({
         registerType: "autoUpdate",
-        includeAssets: ["favicon.svg"],
+        includeManifestIcons: false,
         manifest: {
           name: "G-Style App",
           short_name: "G-Style",
@@ -52,16 +62,24 @@ export default defineConfig(({ mode }) => {
           theme_color: "#090d14",
           icons: [
             {
-              src: "favicon.svg",
-              sizes: "any",
-              type: "image/svg+xml",
+              src: "icon-192.png",
+              sizes: "192x192",
+              type: "image/png",
               purpose: "any",
+            },
+            {
+              src: "icon-512.png",
+              sizes: "512x512",
+              type: "image/png",
+              purpose: "any maskable",
             },
           ],
         },
         workbox: {
           // Статика кэшируется, запросы к Apps Script — нет.
           globPatterns: ["**/*.{js,css,html,svg,png,ico,webmanifest}"],
+          // Иконки установки не нужны для запуска приложения офлайн.
+          globIgnores: ["icon-*.png"],
         },
       }),
     ],

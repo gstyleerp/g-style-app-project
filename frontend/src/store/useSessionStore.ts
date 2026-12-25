@@ -123,12 +123,12 @@ export const useSessionStore = create<SessionState>()((set, get) => {
       const linkToken = takeLinkToken();
       let accessToken: string | null;
       try {
-        accessToken = localStorage.getItem(tokenKey) || linkToken;
+        accessToken = linkToken ?? localStorage.getItem(tokenKey);
       } catch {
         return showGuest(ERROR_MESSAGES.STORAGE_UNAVAILABLE);
       }
       // Закрытие страницы сразу после выхода могло прервать транзакцию очистки.
-      if (!accessToken) return showGuest();
+      if (accessToken === null) return showGuest();
       const result = authSchema.safeParse({ accessToken });
       if (!result.success) {
         signOut(result.error.issues[0].message);

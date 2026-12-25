@@ -1,9 +1,10 @@
+import { authFields } from "../../config/fields";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ClipboardPaste } from "lucide-react";
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { PersonIcon } from "../../assets/icons";
-import logo from "../../assets/images/logo.png";
+import { AppLogo } from "../../components/ui/AppLogo";
 import { Button } from "../../components/ui/Button";
 import { Card } from "../../components/ui/Card";
 import { FormField } from "../../components/ui/FormField";
@@ -25,6 +26,10 @@ export function AuthPage() {
   const message = formState.errors.accessToken?.message ?? error;
   const submit = handleSubmit(({ accessToken }) => login(accessToken));
 
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, []);
+
   async function pasteKey() {
     clearError();
     setPasting(true);
@@ -45,17 +50,23 @@ export function AuthPage() {
   }
 
   return (
-    <main className="app-shell flex min-h-dvh w-[min(100%,440px)] flex-col items-center justify-center gap-7 px-5 py-8 narrow:px-3">
-      <img src={logo} alt="G-STYLE MD" className="w-44" />
+    <main className="app-shell flex w-[min(100%,440px)] flex-col items-center justify-center gap-7 px-5 py-8 narrow:px-3">
+      <AppLogo />
       <Card className="w-full">
         <SectionTitle icon={<PersonIcon />}>Авторизация</SectionTitle>
         <form noValidate onSubmit={submit}>
-          <FormField htmlFor="accessToken" error={message}>
+          <FormField
+            label="Ключ доступа"
+            required={authFields.accessToken.required}
+            htmlFor="accessToken"
+            error={message}
+          >
             <div className="relative">
               <TextInput
                 {...register("accessToken", { onChange: clearError })}
                 id="accessToken"
                 type="password"
+                required={authFields.accessToken.required}
                 autoComplete="off"
                 autoCapitalize="none"
                 spellCheck={false}

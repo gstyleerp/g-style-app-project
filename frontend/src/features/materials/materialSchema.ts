@@ -1,3 +1,5 @@
+import { materialFields, validChoice } from "../../config/fields";
+import { findCatalogMaterial } from "./materialUtils";
 import { z } from "zod";
 import { ERROR_MESSAGES } from "../../config/errors";
 import { isPositiveNumber } from "../../utils/format";
@@ -11,21 +13,22 @@ export const materialSchema = z
   })
   .superRefine((item, ctx) => {
     if (isMaterialEmpty(item)) return;
-    if (!item.name) {
+    if (!validChoice(item.name, materialFields.name)) {
       ctx.addIssue({
         code: "custom",
         path: ["name"],
         message: ERROR_MESSAGES.MATERIAL_REQUIRED,
       });
     }
-    if (!isPositiveNumber(item.qty)) {
+    if ((materialFields.qty.required || item.qty.trim()) && !isPositiveNumber(item.qty)) {
       ctx.addIssue({
         code: "custom",
         path: ["qty"],
         message: ERROR_MESSAGES.INVALID_QUANTITY,
       });
     }
-    if (!item.nr) {
+    const options = findCatalogMaterial(item.name)?.nrs ?? [];
+    if (!validChoice(item.nr, { ...materialFields.nr, options })) {
       ctx.addIssue({
         code: "custom",
         path: ["nr"],
@@ -49,11 +52,4 @@ export const createEmptyMaterial = (): MaterialDraft => ({
 
 export function isMaterialEmpty(item: MaterialDraft): boolean {
   return !item.name && !item.qty && !item.nr && !item.kosyak;
-}
-
-export function isMaterialValid(item: MaterialDraft): boolean {
-  return (
-    isMaterialEmpty(item) ||
-    (!!item.name && isPositiveNumber(item.qty) && !!item.nr)
-  );
 }

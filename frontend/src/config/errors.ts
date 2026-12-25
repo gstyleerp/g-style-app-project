@@ -20,6 +20,8 @@ export const API_ERRORS = {
 } as const;
 
 export const ERROR_MESSAGES = {
+  REQUIRED: "Заполните поле",
+  SELECT_OPTION: "Выберите значение из списка",
   UNKNOWN_ERROR: "Неизвестная ошибка.",
 
   // Авторизация

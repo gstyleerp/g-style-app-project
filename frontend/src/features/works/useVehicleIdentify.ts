@@ -5,6 +5,11 @@ import type { WorksFormValues } from "./worksSchema";
 
 export type VehicleKey = "plate" | "vin";
 
+export function findVehicle(key: VehicleKey, rawValue: string) {
+  const value = rawValue.trim().toUpperCase();
+  return cars.find((car) => car[key].toUpperCase() === value);
+}
+
 export interface VehicleIdentify {
   /** Подбирает автомобиль по введённому Гос № / VIN и заполняет связанные поля. */
   identify: (key: VehicleKey, rawValue: string, validate: boolean) => void;
@@ -24,9 +29,7 @@ export function useVehicleIdentify({
     (key, rawValue, validate) => {
       const other: VehicleKey = key === "plate" ? "vin" : "plate";
       const value = rawValue.trim();
-      const found = cars.find(
-        (car) => car[key].toUpperCase() === value.toUpperCase(),
-      );
+      const found = findVehicle(key, value);
       const set = (name: keyof WorksFormValues, next: string) =>
         setValue(name, next, { shouldValidate: validate });
 

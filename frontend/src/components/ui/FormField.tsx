@@ -3,6 +3,7 @@ import { cx } from "../../utils/cx";
 import { FieldError } from "./FieldError";
 
 interface FormFieldProps {
+  required?: boolean;
   label?: string;
   htmlFor?: string;
   error?: string;
@@ -14,7 +15,17 @@ interface FormFieldProps {
   children: ReactNode;
 }
 
+export function RequiredMark({ required }: { required: boolean }) {
+  return required ? (
+    <span aria-hidden="true" className="text-danger">
+      {" "}
+      *
+    </span>
+  ) : null;
+}
+
 export function FormField({
+  required = false,
   label,
   htmlFor,
   error,
@@ -24,13 +35,7 @@ export function FormField({
   children,
 }: FormFieldProps) {
   return (
-    <div
-      className={cx(
-        "min-w-0",
-        flush ? "mb-0" : "mb-2.75 last:mb-0",
-        className,
-      )}
-    >
+    <div className={cx("min-w-0", flush ? "mb-0" : "mb-2.75 last:mb-0", className)}>
       {label && (
         <label
           htmlFor={htmlFor}
@@ -40,6 +45,7 @@ export function FormField({
           )}
         >
           {label}
+          <RequiredMark required={required} />
         </label>
       )}
       {children}

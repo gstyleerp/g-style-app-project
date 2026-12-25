@@ -13,7 +13,10 @@ import { formatDateTime, parseNumber } from "../../utils/format";
 import { createId } from "../../utils/id";
 import { summarizeMaterials } from "../materials/materialUtils";
 import { MonthlySummary } from "./MonthlySummary";
-import { PartnerPicker } from "./PartnerPicker";
+import { RequiredMark } from "../../components/ui/FormField";
+import { FieldError } from "../../components/ui/FieldError";
+import { SelectField } from "../../components/ui/SelectField";
+import { workFields } from "../../config/fields";
 import { useVehicleIdentify } from "./useVehicleIdentify";
 import { useWorksStore } from "./useWorksStore";
 import { VehicleCard } from "./VehicleCard";
@@ -31,7 +34,6 @@ export function WorksPage() {
   const user = useSessionStore((state) => state.user);
   const addWork = useHistoryStore((state) => state.addWork);
   const { previousPartners, setPreviousPartners } = useWorksStore();
-  const [partnersOpen, setPartnersOpen] = useState(false);
 
   const [defaultValues] = useState(() =>
     readDraft("works", createWorksDefaults(previousPartners)),
@@ -45,7 +47,6 @@ export function WorksPage() {
 
   const resetForm = (partners: string[]) => {
     vehicle.reset();
-    setPartnersOpen(false);
     form.reset(createWorksDefaults(partners));
   };
 
@@ -80,26 +81,34 @@ export function WorksPage() {
       <FormProvider {...form}>
         <form
           noValidate
-          onSubmit={form.handleSubmit(onSubmit, (errors) =>
-            notify(getWorksToast(errors)),
-          )}
+          onSubmit={form.handleSubmit(onSubmit, (errors) => notify(getWorksToast(errors)))}
         >
           <VehicleCard vehicle={vehicle} />
           <WorkCard />
           <Card>
-            <SectionTitle icon={<PersonIcon />}>Напарник</SectionTitle>
+            <SectionTitle icon={<PersonIcon />}>
+              <label htmlFor="partners">
+                Напарники
+                <RequiredMark required={workFields.partners.required} />
+              </label>
+            </SectionTitle>
             <Controller
               control={form.control}
               name="partners"
-              render={({ field }) => (
-                <PartnerPicker
+              render={({ field, fieldState }) => (
+                <SelectField
+                  {...workFields.partners}
+                  id="partners"
+                  placeholder="Выберите напарников"
+                  inputRef={field.ref}
                   value={field.value}
                   onChange={field.onChange}
-                  open={partnersOpen}
-                  onOpenChange={setPartnersOpen}
+                  onBlur={field.onBlur}
+                  invalid={fieldState.invalid}
                 />
               )}
             />
+            <FieldError message={form.formState.errors.partners?.message} />
           </Card>
           <WorkMaterialsCard />
           <div className="mt-1 grid grid-cols-2 gap-3">

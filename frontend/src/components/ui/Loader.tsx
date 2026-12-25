@@ -13,7 +13,7 @@ export function Loader({ variant = "inline", label = "Загрузка" }: Loade
       role="status"
       className={cx(
         "inline-flex items-center justify-center",
-        fullscreen ? "app-shell min-h-dvh w-full flex-col gap-5" : "gap-2",
+        fullscreen ? "app-shell w-full flex-col gap-5" : "gap-2",
       )}
     >
       {fullscreen && <img src={logo} alt="G-STYLE MD" className="mb-3 w-44" />}

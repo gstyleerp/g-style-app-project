@@ -34,31 +34,23 @@
     overflow: hidden;
   }
 
-  html,
-  body,
-  #root {
-    min-height: 100dvh;
-  }
-
   /* Макет не задаёт line-height, поэтому используется normal, а не 1.5 из preflight. */
   body {
     margin: 0;
     line-height: normal;
     background: var(--color-page);
     color: var(--color-fg);
-    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0
-      env(safe-area-inset-left);
     -webkit-tap-highlight-color: transparent;
   }
 
   #root {
     display: flex;
     justify-content: center;
-  }
-
-  option {
-    background: var(--color-field);
-    color: #e8edf5;
+    /* Системные отступы входят в высоту экрана, а не добавляются к ней. */
+    box-sizing: border-box;
+    min-height: min(100dvh, var(--app-height, 100dvh));
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0
+      env(safe-area-inset-left);
   }
 }
 

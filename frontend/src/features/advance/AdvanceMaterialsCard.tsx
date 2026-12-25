@@ -1,3 +1,5 @@
+import { RequiredMark } from "../../components/ui/FormField";
+import { advanceFields } from "../../config/fields";
 import { useFormContext, useWatch } from "react-hook-form";
 import { BoxIcon } from "../../assets/icons";
 import { Card } from "../../components/ui/Card";
@@ -16,12 +18,9 @@ export function AdvanceMaterialsCard() {
   return (
     <Card>
       <div className="mb-3.5 grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] items-center gap-2">
-        <SectionTitle
-          compact
-          icon={<BoxIcon />}
-          className="narrow:gap-1.5 narrow:text-[15px]"
-        >
+        <SectionTitle compact icon={<BoxIcon />} className="narrow:gap-1.5 narrow:text-[15px]">
           Материалом:
+          <RequiredMark required={advanceFields.materials.required} />
         </SectionTitle>
         <TextInput
           readOnly

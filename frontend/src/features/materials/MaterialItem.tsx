@@ -1,13 +1,14 @@
 import { useId } from "react";
-import { useFormContext, useWatch } from "react-hook-form";
+import { Controller, useFormContext, useWatch } from "react-hook-form";
 import { CheckBoxTile } from "../../components/ui/CheckBoxTile";
-import { FormField } from "../../components/ui/FormField";
+import { FormField, RequiredMark } from "../../components/ui/FormField";
 import { SelectField } from "../../components/ui/SelectField";
 import { TextInput } from "../../components/ui/TextInput";
-import { catalog } from "../../mocks/referenceData";
+import { materialFields } from "../../config/fields";
+import { FieldError } from "../../components/ui/FieldError";
 import { cx } from "../../utils/cx";
 import { formatNumber } from "../../utils/format";
-import type { MaterialsFormValues } from "./materialSchema";
+import { isMaterialEmpty, type MaterialsFormValues } from "./materialSchema";
 import { findCatalogMaterial, lineTotal } from "./materialUtils";
 
 export type MaterialsKind = "work" | "advance";
@@ -25,14 +26,21 @@ export function MaterialItem({ index, kind, onRemove }: MaterialItemProps) {
     register,
     setValue,
     control,
-    formState: { errors },
+    formState: { errors, isSubmitted },
   } = useFormContext<MaterialsFormValues>();
 
   const nameField = `materials.${index}.name` as const;
   const nrField = `materials.${index}.nr` as const;
   const qtyField = `materials.${index}.qty` as const;
+  const kosyakField = `materials.${index}.kosyak` as const;
 
-  const [name, qty] = useWatch({ control, name: [nameField, qtyField] });
+  const item = useWatch({ control, name: `materials.${index}` });
+  const { name, qty } = item;
+  const active = !isMaterialEmpty(item);
+  const requireName = active && materialFields.name.required;
+  const requireNr = active && materialFields.nr.required;
+  const requireQty = active && materialFields.qty.required;
+  const requireKosyak = active && !isAdvance && materialFields.kosyak.required;
   const selected = findCatalogMaterial(name ?? "");
   const total = lineTotal({ name: name ?? "", qty: qty ?? "" });
   const itemErrors = errors.materials?.[index];
@@ -41,15 +49,22 @@ export function MaterialItem({ index, kind, onRemove }: MaterialItemProps) {
     <div className="relative mb-2.5 rounded-[11px] border border-field-line bg-[rgba(18,27,40,.9)] p-2.5">
       <div className="mb-2 flex min-h-8.5 items-center justify-between gap-2">
         <div className="text-xs leading-[1.2] text-[#d8e1ed]">
-          Материал {index + 1}
+          <label htmlFor={uid}>
+            Материал {index + 1}
+            <RequiredMark required={requireName} />
+          </label>
         </div>
         <div className="flex items-center gap-2.25">
           {!isAdvance && (
             <div className="flex items-center gap-2 text-xs text-[#aebbd0]">
-              <span>Косяк</span>
+              <span>
+                Косяк
+                <RequiredMark required={requireKosyak} />
+              </span>
               <CheckBoxTile
                 aria-label="Косяк"
-                {...register(`materials.${index}.kosyak`)}
+                required={requireKosyak}
+                {...register(kosyakField, { deps: [nameField, nrField, qtyField] })}
               />
             </div>
           )}
@@ -64,21 +79,29 @@ export function MaterialItem({ index, kind, onRemove }: MaterialItemProps) {
         </div>
       </div>
 
+      <FieldError message={itemErrors?.kosyak?.message} />
       <FormField error={itemErrors?.name?.message}>
-        <SelectField
-          aria-label="Материал"
-          aria-invalid={!!itemErrors?.name}
-          {...register(nameField, {
-            onChange: () => setValue(nrField, ""),
-          })}
-        >
-          <option value="">--- выберите материал ---</option>
-          {catalog.map((material) => (
-            <option key={material.name} value={material.name}>
-              {material.name}
-            </option>
-          ))}
-        </SelectField>
+        <Controller
+          name={nameField}
+          rules={{ deps: [qtyField, kosyakField] }}
+          control={control}
+          render={({ field }) => (
+            <SelectField
+              {...materialFields.name}
+              required={requireName}
+              id={uid}
+              placeholder="Выберите материал"
+              invalid={!!itemErrors?.name}
+              inputRef={field.ref}
+              value={field.value}
+              onBlur={field.onBlur}
+              onChange={(value) => {
+                field.onChange(value);
+                setValue(nrField, "", { shouldValidate: isSubmitted });
+              }}
+            />
+          )}
+        />
       </FormField>
 
       <div
@@ -93,39 +116,48 @@ export function MaterialItem({ index, kind, onRemove }: MaterialItemProps) {
           flush
           compactLabel={isAdvance}
           label="NR"
+          required={requireNr}
           htmlFor={`${uid}-nr`}
           error={itemErrors?.nr?.message}
         >
-          <SelectField
-            id={`${uid}-nr`}
-            aria-invalid={!!itemErrors?.nr}
-            className="pr-6! pl-2! text-center [text-align-last:center] [&>option]:text-center"
-            chevronClassName={isAdvance ? "right-2!" : undefined}
-            {...register(nrField)}
-          >
-            <option value="">NR</option>
-            {selected?.nrs.map((nr) => (
-              <option key={nr} value={nr}>
-                {nr}
-              </option>
-            ))}
-          </SelectField>
+          <Controller
+            name={nrField}
+            rules={{ deps: [nameField, qtyField, kosyakField] }}
+            control={control}
+            render={({ field }) => (
+              <SelectField
+                {...materialFields.nr}
+                id={`${uid}-nr`}
+                compact
+                required={requireNr}
+                options={selected?.nrs ?? []}
+                placeholder="NR"
+                inputRef={field.ref}
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+                invalid={!!itemErrors?.nr}
+              />
+            )}
+          />
         </FormField>
 
         <FormField
           flush
           compactLabel={isAdvance}
           label="Кол-во"
+          required={requireQty}
           htmlFor={`${uid}-qty`}
           error={itemErrors?.qty?.message}
         >
           <TextInput
             id={`${uid}-qty`}
             inputMode="decimal"
+            required={requireQty}
             placeholder="—"
             aria-invalid={!!itemErrors?.qty}
             className="px-2! text-center"
-            {...register(qtyField)}
+            {...register(qtyField, { deps: [nameField, nrField, kosyakField] })}
           />
         </FormField>
 
