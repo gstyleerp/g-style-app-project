@@ -41,6 +41,17 @@ export default defineConfig(({ mode, command }) => {
     define: { __APP_VERSION__: JSON.stringify(version) },
     plugins: [
       {
+        name: "build-version",
+        apply: "build",
+        generateBundle() {
+          this.emitFile({
+            type: "asset",
+            fileName: "version.json",
+            source: JSON.stringify({ version }, null, 2) + "\n",
+          });
+        },
+      },
+      {
         name: "redirect-base-slash",
         configureServer: redirectBase,
         configurePreviewServer: redirectBase,
@@ -78,8 +89,9 @@ export default defineConfig(({ mode, command }) => {
         workbox: {
           // Статика кэшируется, запросы к Apps Script — нет.
           globPatterns: ["**/*.{js,css,html,svg,png,ico,webmanifest}"],
-          // Иконки установки не нужны для запуска приложения офлайн.
-          globIgnores: ["icon-*.png"],
+          // При открытии version.json напрямую нужен ответ сервера, а не SPA.
+          navigateFallbackDenylist: [/\/version\.json(?:\?|$)/],
+          globIgnores: ["icon-*.png", "version.json"],
         },
       }),
     ],
