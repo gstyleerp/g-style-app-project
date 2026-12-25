@@ -10,7 +10,7 @@ export function Chevron({ className }: ChevronProps) {
     <span
       aria-hidden="true"
       className={cx(
-        "pointer-events-none absolute top-1/2 right-2.75 size-2 -translate-y-[65%] rotate-45 border-r-[1.7px] border-b-[1.7px] border-[#94a3b8] group-aria-expanded:-translate-y-1/4 group-aria-expanded:rotate-[225deg]",
+        "pointer-events-none absolute top-1/2 right-2.75 size-2 translate-y-[-65%] rotate-45 border-r-[1.7px] border-b-[1.7px] border-[#94a3b8] group-aria-expanded:-translate-y-1/4 group-aria-expanded:rotate-225",
         className,
       )}
     />
