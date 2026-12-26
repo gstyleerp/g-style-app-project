@@ -39,7 +39,10 @@ export const ERROR_MESSAGES = {
   MODEL_REQUIRED: "Выберите марку и модель",
   WORK_REQUIRED: "Выберите работу",
   INVALID_WORK_PRICE: "Укажите стоимость",
-  INVALID_WORK_DETAILS: "Укажите марку, работу и стоимость",
+  INVALID_VIN: "VIN должен состоять из 6 латинских букв или цифр",
+  GROUP_REQUIRED: "Выберите группу работ",
+  WASH_REQUIRED: "Выберите работу для мойки или сотрудника",
+  COMMENT_LIMIT: "Максимум 500 символов",
 
   // Аванс
   INVALID_CASH: "Укажите корректную сумму",

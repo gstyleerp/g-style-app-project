@@ -109,7 +109,8 @@ function fixture(sources, types = {}, options = {}) {
   const headers = ['Имя', 'Gmail', 'Доступ', 'Токен', 'Объём', 'Списание', 'Дни',
     'Статус', 'Лимиты', 'Лимит', 'Накоплено'];
   if (oldEmployees) headers.splice(4, 0, 'Должность');
-  const descriptor = oldEmployees ? '{A4:L}, фильтр{I4:I;"Работает"}' : '{A4:K}, фильтр{H4:H;"Работает"}';
+  else headers.push('Зона хранения');
+  const descriptor = oldEmployees ? '{A4:L}, фильтр{I4:I;"Работает"}' : '{A4:L}, фильтр{H4:H;"Работает"}';
   ctx.DirectoryRepository_batchGetValues = (_, ranges) => {
     calls.employeeBatches++;
     if (ranges.length === 2) return [[[mobile, descriptor]], [headers]];
@@ -130,9 +131,9 @@ function fixture(sources, types = {}, options = {}) {
 test('mobile snapshot uses all eight schemas, filters employees and never loads registries', () => {
   const columns = count => Array.from({ length: count }, (_, i) => String(i + 1));
   const employee = ['Иван', 'user@example.com', ' TRUE ', 'test-token', 'ЛОЖЬ', 'да', '30',
-    'Работает', '0', '1 250,005', '-1.235'];
+    'Работает', '0', '1 250,005', '-1.235', 'Склад 1'];
   const { changed, reads, calls } = fixture({
-    'СОТРУДНИКИ': [['employee', 'gmail'], employee, columns(11)],
+    'СОТРУДНИКИ': [['employee', 'gmail'], employee, columns(12)],
     'Материалы по работам': [['ServiceGroup', 'materialName'], [...columns(4), '5,10', '6.5', '7,456', 'Нет']],
     'МАТРИЦА НАВЫКОВ': [['masterWriteOff', 'defectEnabled'],
       ['1', 'FaLsE', '3', '4', '5', '25%', '7', '8', '9,5 %']],
@@ -149,7 +150,7 @@ test('mobile snapshot uses all eight schemas, filters employees and never loads 
     'ОТКРЫТЫЕ ЗАКАЗ-НАРЯДЫ': "'Заказы'!B2:E"
   } });
   const expected = {
-    directoryEmployees: 'employee gmail accessEnabled accessToken showWorkVolume materialWriteOff historyDays status bufferLimitsEnabled bufferLimit bufferAccumulated',
+    directoryEmployees: 'employee gmail accessEnabled accessToken showWorkVolume materialWriteOff historyDays status bufferLimitsEnabled bufferLimit bufferAccumulated storageZone',
     directoryMaterials: 'ServiceGroup materialName TMCType writeOffType minStockLimit maxStockLimit soundproofingRetail useBuffer',
     directorySkillsMatrix: 'masterWriteOff defectEnabled ServiceGroup Services employee skillPercent carWasherSalary carWashMaterialsCost plannedCarWashMargin',
     directoryCarModels: 'carBrandModel',
@@ -159,7 +160,7 @@ test('mobile snapshot uses all eight schemas, filters employees and never loads 
     directoryStock: 'receiptDate lastRecordId materialName supplier NR purchasedQty purchasedCost price comment writtenOffQty writtenOffCost stockQty stockCost storageZone master'
   };
   const expectedValues = {
-    directoryEmployees: ['Иван', 'user@example.com', true, 'test-token', false, true, 30, 'Работает', false, 1250.01, -1.24],
+    directoryEmployees: ['Иван', 'user@example.com', true, 'test-token', false, true, 30, 'Работает', false, 1250.01, -1.24, 'Склад 1'],
     directoryMaterials: ['1', '2', '3', '4', 5.1, 6.5, 7.46, false],
     directorySkillsMatrix: [true, false, '3', '4', '5', 0.25, 7, 8, 0.095],
     directoryCarModels: ['1'],
@@ -238,7 +239,7 @@ test('old employee ranges cannot shift fields even if the last column is empty',
   const item = changed().items.directoryEmployees;
   assert.equal(item.status, 'error');
   assert.equal(item.timestamp, undefined);
-  assert.match(item.message, /11.*12/);
+  assert.match(item.message, /Статус/);
 });
 
 test('wash skips both header rows and reads G4:I11 before caching typed rows', () => {
@@ -656,7 +657,7 @@ test('missing index is rebuilt without reloading complete records; empty registr
 });
 
 const employeeRow = (name, token, enabled = 'TRUE', status = 'Работает') =>
-  [name, '', enabled, token, '', '', '30', status, '', '', ''];
+  [name, '', enabled, token, '', '', '30', status, '', '', '', 'Склад 2'];
 const denied = { success: false, data: null, error: { code: 'UNAUTHORIZED', message: 'Нет доступа' } };
 
 test('all protected routes reject absent, malformed, disabled, duplicate and inactive credentials', () => {
@@ -687,6 +688,7 @@ test('POST sync shares cold reads, strips every token and returns the user even 
   const { user, items } = first.data;
   assert.equal(user.employee, 'Анна');
   assert.equal(user.historyDays, 30);
+  assert.equal(user.storageZone, 'Склад 2');
   assert.deepEqual(items.directoryEmployees.data[1], user);
   assert.equal(items.directoryEmployees._source, 'sheet');
   assert.deepEqual(reads, ['СОТРУДНИКИ', 'VIN']);
@@ -722,6 +724,19 @@ test('malformed POST and timestamp payloads are rejected without echoing inputs'
     assert.equal(post('syncDirectories', { accessToken: 'key', timestamps }).error.code, 'INVALID_REQUEST');
   }
   assert.equal(calls.opens, 0);
+});
+
+test('employee cache without storageZone is refreshed even at the same timestamp', () => {
+  const { ctx, post, reads } = fixture({ 'СОТРУДНИКИ': [[], employeeRow('Анна', 'key')] });
+  const old = {
+    status: 'success', timestamp: utcStamp, headers: Array(11).fill(''),
+    data: [{ employee: 'Анна', accessToken: 'key', accessEnabled: true, status: 'Работает' }]
+  };
+  ctx.DirectoryCacheService_write(ctx.DirectoryCacheService_read(), 'directoryEmployees', old);
+  const { data } = post('syncDirectories', { accessToken: 'key' });
+  assert.equal(data.user.storageZone, 'Склад 2');
+  assert.equal(data.items.directoryEmployees.data[0].storageZone, 'Склад 2');
+  assert.deepEqual(reads, ['СОТРУДНИКИ']);
 });
 
 test('sync refreshes access before authentication without a trigger or a second registry read', () => {

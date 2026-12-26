@@ -1,6 +1,8 @@
+import { X } from "lucide-react";
 import { useId } from "react";
 import { Controller, useFormContext, useWatch } from "react-hook-form";
 import { CheckBoxTile } from "../../components/ui/CheckBoxTile";
+import { decimalInput } from "../../components/ui/decimalInput";
 import { FormField, RequiredMark } from "../../components/ui/FormField";
 import { SelectField } from "../../components/ui/SelectField";
 import { TextInput } from "../../components/ui/TextInput";
@@ -10,20 +12,35 @@ import { cx } from "../../utils/cx";
 import { formatNumber } from "../../utils/format";
 import { isMaterialEmpty, type MaterialsFormValues } from "./materialSchema";
 import { findCatalogMaterial, lineTotal } from "./materialUtils";
+import { only, type WorkMaterials } from "../works/workCatalog";
+import { roundInput } from "../works/workMaterials";
 
-export type MaterialsKind = "work" | "advance";
+export type MaterialsMode =
+  | { kind: "advance"; options?: never }
+  | {
+      kind: "work";
+      options: WorkMaterials;
+    };
 
-interface MaterialItemProps {
+type MaterialItemProps = MaterialsMode & {
   index: number;
-  kind: MaterialsKind;
+  quantityError?: string;
   onRemove: () => void;
-}
+};
 
-export function MaterialItem({ index, kind, onRemove }: MaterialItemProps) {
+export function MaterialItem({
+  index,
+  kind,
+  options,
+  quantityError,
+  onRemove,
+}: MaterialItemProps) {
   const isAdvance = kind === "advance";
   const uid = useId();
   const {
     register,
+    getValues,
+    trigger,
     setValue,
     control,
     formState: { errors, isSubmitted },
@@ -36,13 +53,14 @@ export function MaterialItem({ index, kind, onRemove }: MaterialItemProps) {
 
   const item = useWatch({ control, name: `materials.${index}` });
   const { name, qty } = item;
-  const active = !isMaterialEmpty(item);
+  const active = !isAdvance || !isMaterialEmpty(item);
   const requireName = active && materialFields.name.required;
   const requireNr = active && materialFields.nr.required;
   const requireQty = active && materialFields.qty.required;
   const requireKosyak = active && !isAdvance && materialFields.kosyak.required;
-  const selected = findCatalogMaterial(name ?? "");
-  const total = lineTotal({ name: name ?? "", qty: qty ?? "" });
+  const selected = isAdvance ? findCatalogMaterial(name) : undefined;
+  const total = isAdvance ? lineTotal({ name, qty }) : null;
+  const qtyDisabled = !!options && (!item.nr || options.disabled);
   const itemErrors = errors.materials?.[index];
 
   return (
@@ -55,7 +73,7 @@ export function MaterialItem({ index, kind, onRemove }: MaterialItemProps) {
           </label>
         </div>
         <div className="flex items-center gap-2.25">
-          {!isAdvance && (
+          {options?.defectEnabled && (
             <div className="flex items-center gap-2 text-xs text-[#aebbd0]">
               <span>
                 Косяк
@@ -71,10 +89,11 @@ export function MaterialItem({ index, kind, onRemove }: MaterialItemProps) {
           <button
             type="button"
             aria-label="Удалить материал"
+            disabled={options?.disabled}
             onClick={onRemove}
-            className="size-7.5 cursor-pointer rounded-lg border border-field-line bg-[#121b27] text-[22px] leading-none text-danger"
+            className="grid size-7.5 cursor-pointer place-items-center rounded-lg border border-field-line bg-[#121b27] text-danger disabled:cursor-not-allowed disabled:opacity-50"
           >
-            ×
+            <X aria-hidden="true" size={18} />
           </button>
         </div>
       </div>
@@ -88,6 +107,8 @@ export function MaterialItem({ index, kind, onRemove }: MaterialItemProps) {
           render={({ field }) => (
             <SelectField
               {...materialFields.name}
+              options={options?.names ?? materialFields.name.options}
+              disabled={options && (options.disabled || !options.names.length)}
               required={requireName}
               id={uid}
               placeholder="Выберите материал"
@@ -97,7 +118,12 @@ export function MaterialItem({ index, kind, onRemove }: MaterialItemProps) {
               onBlur={field.onBlur}
               onChange={(value) => {
                 field.onChange(value);
-                setValue(nrField, "", { shouldValidate: isSubmitted });
+                const nr = options ? only([...options.stock(value).keys()]) : "";
+                setValue(nrField, nr, { shouldValidate: isSubmitted });
+                if (options) {
+                  setValue(qtyField, "");
+                  if (isSubmitted) void trigger("materials");
+                }
               }}
             />
           )}
@@ -130,11 +156,18 @@ export function MaterialItem({ index, kind, onRemove }: MaterialItemProps) {
                 id={`${uid}-nr`}
                 compact
                 required={requireNr}
-                options={selected?.nrs ?? []}
+                disabled={!!options && (!name || options.disabled)}
+                options={options ? [...options.stock(name).keys()] : (selected?.nrs ?? [])}
                 placeholder="NR"
                 inputRef={field.ref}
                 value={field.value}
-                onChange={field.onChange}
+                onChange={(value) => {
+                  field.onChange(value);
+                  if (options) {
+                    setValue(qtyField, "");
+                    if (isSubmitted) void trigger("materials");
+                  }
+                }}
                 onBlur={field.onBlur}
                 invalid={!!itemErrors?.nr}
               />
@@ -148,16 +181,26 @@ export function MaterialItem({ index, kind, onRemove }: MaterialItemProps) {
           label="Кол-во"
           required={requireQty}
           htmlFor={`${uid}-qty`}
-          error={itemErrors?.qty?.message}
+          error={quantityError ?? itemErrors?.qty?.message}
         >
           <TextInput
             id={`${uid}-qty`}
-            inputMode="decimal"
+            {...(options ? decimalInput(() => getValues(qtyField)) : { inputMode: "decimal" })}
             required={requireQty}
             placeholder="—"
-            aria-invalid={!!itemErrors?.qty}
+            disabled={qtyDisabled}
+            aria-invalid={!!quantityError || !!itemErrors?.qty}
             className="px-2! text-center"
-            {...register(qtyField, { deps: [nameField, nrField, kosyakField] })}
+            {...register(qtyField, {
+              deps: options ? ["materials"] : [nameField, nrField, kosyakField],
+              onBlur: options
+                ? (event) => {
+                    setValue(qtyField, roundInput(event.target.value), {
+                      shouldValidate: isSubmitted,
+                    });
+                  }
+                : undefined,
+            })}
           />
         </FormField>
 

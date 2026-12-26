@@ -1,7 +1,6 @@
 import { create } from "zustand";
 import { API_ERRORS, ERROR_MESSAGES } from "../config/errors";
 import { authSchema } from "../features/auth/authSchema";
-import { useWorksStore } from "../features/works/useWorksStore";
 import { clearDrafts } from "../hooks/useFormDraft";
 import { ApiRequestError } from "../services/api/client";
 import { syncDirectories, type SyncData } from "../services/api/endpoints";
@@ -38,7 +37,6 @@ function takeLinkToken() {
 
 function resetWorkspace() {
   clearDrafts();
-  useWorksStore.setState(useWorksStore.getInitialState());
   useHistoryStore.setState(useHistoryStore.getInitialState());
   useToastStore.setState(useToastStore.getInitialState());
 }

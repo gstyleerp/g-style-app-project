@@ -1,153 +1,114 @@
 import type { FieldErrors } from "react-hook-form";
 import { z } from "zod";
-import { ERROR_MESSAGES } from "../../config/errors";
-import { materialFields, validChoice, workFields } from "../../config/fields";
-import { washWorks } from "../../mocks/referenceData";
-import { isPositiveNumber } from "../../utils/format";
-import {
-  createEmptyMaterial,
-  isMaterialEmpty,
-  materialSchema,
-} from "../materials/materialSchema";
+import { ERROR_MESSAGES as messages } from "../../config/errors";
+import { validChoice, workFields } from "../../config/fields";
+import { createEmptyMaterial, materialFieldsSchema } from "../materials/materialSchema";
+import { isWash, type WorkCatalog } from "./workCatalog";
+import { materialErrors, MAX_MATERIALS, rounded } from "./workMaterials";
 
-export const worksSchema = z
-  .object({
-    plate: z.string(),
-    vin: z.string(),
-    model: z.string(),
-    work: z.string(),
-    washGroup: z.string(),
-    washEmployee: z.string(),
-    workPrice: z.string(),
-    workComment: z.string(),
-    partners: z.array(z.string()),
-    materials: z.array(materialSchema),
-  })
-  .superRefine((values, ctx) => {
-    if (workFields.vehicle.required && !values.plate.trim() && !values.vin.trim()) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["plate"],
-        message: ERROR_MESSAGES.VEHICLE_REQUIRED,
-      });
+const fields = z.object({
+  plate: z.string().trim(),
+  vin: z.string().trim(),
+  model: z.string(),
+  work: z.string(),
+  serviceGroup: z.string(),
+  washGroup: z.string(),
+  washEmployee: z.string(),
+  workPrice: z.string().trim(),
+  workComment: z.string().max(500, messages.COMMENT_LIMIT),
+  partners: z.array(z.string()),
+  regularPartners: z.boolean(),
+  materials: z.array(materialFieldsSchema),
+});
+
+export type WorksFormValues = z.infer<typeof fields>;
+
+export function worksSchema(catalog: WorkCatalog) {
+  return fields.superRefine((values, ctx) => {
+    function error(name: keyof WorksFormValues, message: string) {
+      ctx.addIssue({ code: "custom", path: [name], message });
     }
-    for (const key of ["plate", "vin"] as const) {
-      if (!validChoice(values[key], workFields[key])) {
-        ctx.addIssue({
-          code: "custom",
-          path: [key],
-          message: ERROR_MESSAGES.VEHICLE_REQUIRED,
-        });
+    if (workFields.vehicle.required && !values.plate && !values.vin)
+      error("plate", messages.VEHICLE_REQUIRED);
+    if (values.vin && !/^[A-Za-z0-9]{6}$/.test(values.vin)) error("vin", messages.INVALID_VIN);
+    if (!validChoice(values.model, { ...workFields.model, options: catalog.models }))
+      error("model", messages.MODEL_REQUIRED);
+    if (!validChoice(values.work, { ...workFields.work, options: catalog.work }))
+      error("work", messages.WORK_REQUIRED);
+    if (
+      !validChoice(values.serviceGroup, {
+        ...workFields.serviceGroup,
+        options: catalog.groups(values.work),
+      })
+    ) {
+      error("serviceGroup", messages.GROUP_REQUIRED);
+    }
+    if (isWash(values.serviceGroup)) {
+      const service = catalog.washGroup.includes(values.washGroup);
+      const employee = catalog.washEmployee.includes(values.washEmployee);
+      if (!(service && !values.washEmployee) && !(employee && !values.washGroup)) {
+        error("washGroup", messages.WASH_REQUIRED);
+        error("washEmployee", messages.WASH_REQUIRED);
       }
     }
-    if (!validChoice(values.model, workFields.model)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["model"],
-        message: ERROR_MESSAGES.MODEL_REQUIRED,
-      });
+    if (
+      (workFields.workPrice.required || values.workPrice) &&
+      !Number.isFinite(rounded(values.workPrice))
+    ) {
+      error("workPrice", messages.INVALID_WORK_PRICE);
     }
-    if (!validChoice(values.work, workFields.work)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["work"],
-        message: ERROR_MESSAGES.WORK_REQUIRED,
-      });
-    }
-    if (washWorks.includes(values.work)) {
-      if (values.washEmployee && values.washGroup) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["washEmployee"],
-          message: "Выберите группу или сотрудника",
-        });
-      } else if (
-        !values.washEmployee &&
-        !validChoice(values.washGroup, workFields.washGroup)
-      ) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["washGroup"],
-          message: ERROR_MESSAGES.SELECT_OPTION,
-        });
-      }
-      if (!values.washGroup && !validChoice(values.washEmployee, workFields.washEmployee)) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["washEmployee"],
-          message: ERROR_MESSAGES.SELECT_OPTION,
-        });
-      }
-    }
-    if (workFields.workComment.required && !values.workComment.trim()) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["workComment"],
-        message: ERROR_MESSAGES.REQUIRED,
-      });
-    }
+    if (workFields.workComment.required && !values.workComment.trim())
+      error("workComment", messages.REQUIRED);
+    const allowed = catalog.partners(values.serviceGroup);
     if (
       (workFields.partners.required && !values.partners.length) ||
-      values.partners.some((name) => !workFields.partners.options.includes(name))
+      values.partners.some((name) => !allowed.includes(name))
     ) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["partners"],
-        message: ERROR_MESSAGES.SELECT_OPTION,
-      });
+      error("partners", messages.SELECT_OPTION);
     }
-    if (workFields.materials.required && values.materials.every(isMaterialEmpty)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["materials"],
-        message: ERROR_MESSAGES.MATERIAL_REQUIRED,
-      });
-    }
-    if (materialFields.kosyak.required) {
-      values.materials.forEach((item, index) => {
-        if (!isMaterialEmpty(item) && !item.kosyak) {
-          ctx.addIssue({
-            code: "custom",
-            path: ["materials", index, "kosyak"],
-            message: ERROR_MESSAGES.REQUIRED,
-          });
-        }
-      });
-    }
+    if (!catalog.materialWriteOff) return;
     if (
-      (workFields.workPrice.required || values.workPrice.trim()) &&
-      !isPositiveNumber(values.workPrice)
+      (workFields.materials.required && !values.materials.length) ||
+      values.materials.length > MAX_MATERIALS
     ) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["workPrice"],
-        message: ERROR_MESSAGES.INVALID_WORK_PRICE,
-      });
+      error("materials", messages.INVALID_MATERIALS);
     }
+    const options = catalog.materials(values.serviceGroup, values.partners);
+    materialErrors(values.materials, options).forEach((errors, i) => {
+      for (const [key, message] of Object.entries(errors)) {
+        ctx.addIssue({ code: "custom", path: ["materials", i, key], message });
+      }
+    });
   });
+}
 
-export type WorksFormValues = z.infer<typeof worksSchema>;
-
-export const createWorksDefaults = (partners: string[]): WorksFormValues => ({
+export const createWorksDefaults = (catalog: WorkCatalog): WorksFormValues => ({
   plate: "",
   vin: "",
   model: "",
   work: "",
+  serviceGroup: "",
   washGroup: "",
   washEmployee: "",
   workPrice: "",
   workComment: "",
-  partners,
-  materials: [createEmptyMaterial()],
+  partners: [],
+  regularPartners: false,
+  materials: catalog.materialWriteOff ? [createEmptyMaterial()] : [],
 });
 
-// Тост показывает только первую группу ошибок — как в прототипе.
 export function getWorksToast(errors: FieldErrors<WorksFormValues>): string {
-  if (errors.plate || errors.vin) return ERROR_MESSAGES.VEHICLE_REQUIRED;
-  if (errors.model || errors.work || errors.workPrice)
-    return ERROR_MESSAGES.INVALID_WORK_DETAILS;
-  if (errors.washGroup || errors.washEmployee || errors.partners)
-    return ERROR_MESSAGES.SELECT_OPTION;
-  if (errors.workComment) return ERROR_MESSAGES.REQUIRED;
-  return ERROR_MESSAGES.INVALID_MATERIALS;
+  return (
+    errors.plate?.message ??
+    errors.vin?.message ??
+    errors.model?.message ??
+    errors.work?.message ??
+    errors.serviceGroup?.message ??
+    errors.washGroup?.message ??
+    errors.washEmployee?.message ??
+    errors.workPrice?.message ??
+    errors.workComment?.message ??
+    errors.partners?.message ??
+    messages.INVALID_MATERIALS
+  );
 }

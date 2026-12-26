@@ -47,6 +47,9 @@ function DirectoryCacheService_read(known, employeesOnly = false) {
       if (text.length !== header.length) continue;
       const record = DirectoryCacheService_parse(text);
       if (record?.status === 'success' && Array.isArray(record.data) && record.timestamp === header.timestamp) {
+        // Do not reuse the previous employee schema when the sheet timestamp is unchanged.
+        if (id === 'directoryEmployees' && record.headers?.length !==
+            CONFIG.DIRECTORIES.SYNC.SCHEMAS.directoryEmployees.FIELDS.length) continue;
         records[id] = record;
       }
     }

@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "setup": "cd frontend && npm install && cd ../backend && npm install",
-    "check": "npm test && npm run build",
+    "check": "npm test && npm --prefix frontend test && npm run build",
 
     "dev": "npm --prefix frontend run dev --",
     "dev:exec": "npm --prefix frontend run dev:exec --",

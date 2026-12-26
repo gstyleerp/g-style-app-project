@@ -8,14 +8,18 @@ import { SectionTitle } from "../../components/ui/SectionTitle";
 import { SelectField } from "../../components/ui/SelectField";
 import { workFields } from "../../config/fields";
 import type { Car } from "../../types/domain";
-import { findVehicle, type VehicleIdentify, type VehicleKey } from "./useVehicleIdentify";
+import type { WorkCatalog } from "./workCatalog";
 import type { WorksFormValues } from "./worksSchema";
 
-export function VehicleCard({ vehicle }: { vehicle: VehicleIdentify }) {
+type VehicleKey = "plate" | "vin";
+
+export function VehicleCard({ catalog }: { catalog: WorkCatalog }) {
   // Точное совпадение показываем сразу, но до подтверждения Esc отменяет всю правку.
   const [preview, setPreview] = useState<{ key: VehicleKey; car: Car }>();
   const {
     control,
+    getValues,
+    setValue,
     formState: { errors, isSubmitted },
   } = useFormContext<WorksFormValues>();
 
@@ -50,22 +54,35 @@ export function VehicleCard({ vehicle }: { vehicle: VehicleIdentify }) {
                 render={({ field }) => (
                   <SelectField
                     {...workFields[key]}
+                    options={catalog[key]}
+                    allowReselect
                     id={key}
                     placeholder={label}
                     align={key === "vin" ? "right" : "left"}
                     inputRef={field.ref}
                     value={preview && preview.key !== key ? preview.car[key] : field.value}
                     onQueryChange={(query) => {
-                      const car = query && findVehicle(key, query);
+                      const car = query && catalog.findVehicle(key, query);
                       setPreview(car ? { key, car } : undefined);
                     }}
                     invalid={!!errors[key]}
                     onBlur={field.onBlur}
                     onChange={(value) => {
                       field.onChange(value);
-                      if (value) vehicle.identify(key, value, isSubmitted);
+                      const other = key === "vin" ? "plate" : "vin";
+                      const car = catalog.findVehicle(key, value);
+                      const previous = catalog.findVehicle(key, field.value);
+                      if (
+                        car ||
+                        !value ||
+                        (previous && previous[other] === getValues(other))
+                      ) {
+                        setValue(other, car?.[other] ?? "", { shouldValidate: isSubmitted });
+                      }
+                      if (car?.model && catalog.models.includes(car.model)) {
+                        setValue("model", car.model, { shouldValidate: isSubmitted });
+                      }
                     }}
-                    onClear={() => vehicle.identify(key, "", isSubmitted)}
                   />
                 )}
               />
@@ -89,10 +106,15 @@ export function VehicleCard({ vehicle }: { vehicle: VehicleIdentify }) {
           render={({ field }) => (
             <SelectField
               {...workFields.model}
+              options={catalog.models}
               id="model"
               placeholder="Марка, модель"
               inputRef={field.ref}
-              value={preview?.car.model ?? field.value}
+              value={
+                preview && catalog.models.includes(preview.car.model)
+                  ? preview.car.model
+                  : field.value
+              }
               onChange={field.onChange}
               onBlur={field.onBlur}
               invalid={!!errors.model}

@@ -1,30 +1,45 @@
 import { Controller, useFormContext, useWatch } from "react-hook-form";
 import { ToolsIcon } from "../../assets/icons";
 import { Card } from "../../components/ui/Card";
+import { decimalInput } from "../../components/ui/decimalInput";
 import { FormField, RequiredMark } from "../../components/ui/FormField";
 import { SectionTitle } from "../../components/ui/SectionTitle";
 import { SelectField } from "../../components/ui/SelectField";
 import { TextArea } from "../../components/ui/TextArea";
 import { TextInput } from "../../components/ui/TextInput";
 import { workFields } from "../../config/fields";
-import { washWorks } from "../../mocks/referenceData";
+import { isWash, only, type WorkCatalog } from "./workCatalog";
+import { newWorkMaterial, roundInput } from "./workMaterials";
 import type { WorksFormValues } from "./worksSchema";
 
-export function WorkCard() {
+export function WorkCard({ catalog }: { catalog: WorkCatalog }) {
   const {
     register,
+    getValues,
+    trigger,
     setValue,
     control,
     formState: { errors, isSubmitted },
   } = useFormContext<WorksFormValues>();
-  const [work, washGroup, washEmployee] = useWatch({
+  const [work, serviceGroup, washGroup, washEmployee] = useWatch({
     control,
-    name: ["work", "washGroup", "washEmployee"],
+    name: ["work", "serviceGroup", "washGroup", "washEmployee"],
   });
-  const isWash = washWorks.includes(work);
+  const groups = catalog.groups(work);
+
+  function changeGroup(group: string) {
+    setValue("serviceGroup", group);
+    setValue("washGroup", "");
+    setValue("washEmployee", "");
+    setValue("regularPartners", false);
+    setValue("partners", []);
+    if (catalog.materialWriteOff) {
+      setValue("materials", [newWorkMaterial(catalog.materials(group, []))]);
+    }
+  }
 
   function choice(
-    name: "work" | "washGroup" | "washEmployee",
+    name: "work" | "serviceGroup" | "washGroup" | "washEmployee",
     placeholder: string,
     label?: string,
     disabled = false,
@@ -44,6 +59,8 @@ export function WorkCard() {
           render={({ field }) => (
             <SelectField
               {...settings}
+              options={name === "serviceGroup" ? groups : catalog[name]}
+              allowReselect={name === "work"}
               id={name}
               required={required}
               placeholder={placeholder}
@@ -54,10 +71,14 @@ export function WorkCard() {
               onBlur={field.onBlur}
               onChange={(value) => {
                 field.onChange(value);
-                if (name === "work" && !washWorks.includes(value)) {
-                  setValue("washGroup", "", { shouldValidate: isSubmitted });
-                  setValue("washEmployee", "", { shouldValidate: isSubmitted });
+                if (name === "work") {
+                  changeGroup(only(catalog.groups(value)));
+                } else if (name === "serviceGroup") {
+                  changeGroup(value);
+                } else if (value) {
+                  setValue(name === "washGroup" ? "washEmployee" : "washGroup", "");
                 }
+                if (isSubmitted) void trigger();
               }}
             />
           )}
@@ -75,11 +96,12 @@ export function WorkCard() {
         </label>
       </SectionTitle>
       {choice("work", "Выберите работу")}
-      {isWash && (
+      {choice("serviceGroup", "Выберите группу работ", "Группа Работ:", !work)}
+      {isWash(serviceGroup) && (
         <div>
           {choice(
             "washGroup",
-            "Выберите группу работ",
+            "Выберите работу для мойки",
             "Для каких работ выполняется Мойка:",
             !!washEmployee,
           )}
@@ -96,10 +118,16 @@ export function WorkCard() {
         <TextInput
           id="workPrice"
           required={workFields.workPrice.required}
-          inputMode="decimal"
+          {...decimalInput(() => getValues("workPrice"))}
           placeholder="--- Введите сумму ---"
           aria-invalid={!!errors.workPrice}
-          {...register("workPrice")}
+          {...register("workPrice", {
+            onBlur: (event) => {
+              setValue("workPrice", roundInput(event.target.value), {
+                shouldValidate: isSubmitted,
+              });
+            },
+          })}
         />
       </FormField>
       <FormField
@@ -110,6 +138,7 @@ export function WorkCard() {
       >
         <TextArea
           id="workComment"
+          maxLength={500}
           required={workFields.workComment.required}
           aria-invalid={!!errors.workComment}
           placeholder="--- Введите комментарий ---"

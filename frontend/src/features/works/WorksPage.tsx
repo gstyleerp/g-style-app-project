@@ -1,27 +1,21 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useState } from "react";
-import { Controller, FormProvider, useForm } from "react-hook-form";
-import { PersonIcon } from "../../assets/icons";
+import { useEffect, useState } from "react";
+import { FormProvider, useForm, useWatch } from "react-hook-form";
 import { Button } from "../../components/ui/Button";
-import { Card } from "../../components/ui/Card";
-import { SectionTitle } from "../../components/ui/SectionTitle";
+import { ERROR_MESSAGES } from "../../config/errors";
 import { readDraft, useSaveDraftOnUnmount } from "../../hooks/useFormDraft";
 import { useHistoryStore } from "../../store/useHistoryStore";
 import { useSessionStore } from "../../store/useSessionStore";
 import { useToastStore } from "../../store/useToastStore";
-import { formatDateTime, parseNumber } from "../../utils/format";
-import { createId } from "../../utils/id";
-import { summarizeMaterials } from "../materials/materialUtils";
+import { formatDateTime } from "../../utils/format";
 import { MonthlySummary } from "./MonthlySummary";
-import { RequiredMark } from "../../components/ui/FormField";
-import { FieldError } from "../../components/ui/FieldError";
-import { SelectField } from "../../components/ui/SelectField";
-import { workFields } from "../../config/fields";
-import { useVehicleIdentify } from "./useVehicleIdentify";
-import { useWorksStore } from "./useWorksStore";
+import { savePartners } from "./partnerCache";
+import { PartnersCard } from "./PartnersCard";
 import { VehicleCard } from "./VehicleCard";
 import { WorkCard } from "./WorkCard";
+import { loadWorkCatalog, type WorkCatalog } from "./workCatalog";
 import { WorkMaterialsCard } from "./WorkMaterialsCard";
+import { workRecord } from "./workRecord";
 import {
   createWorksDefaults,
   getWorksToast,
@@ -30,95 +24,97 @@ import {
 } from "./worksSchema";
 
 export function WorksPage() {
-  const notify = useToastStore((state) => state.notify);
   const user = useSessionStore((state) => state.user);
-  const addWork = useHistoryStore((state) => state.addWork);
-  const { previousPartners, setPreviousPartners } = useWorksStore();
-
-  const [defaultValues] = useState(() =>
-    readDraft("works", createWorksDefaults(previousPartners)),
-  );
-  const form = useForm<WorksFormValues>({
-    resolver: zodResolver(worksSchema),
-    defaultValues,
-  });
-  const vehicle = useVehicleIdentify(form);
-  useSaveDraftOnUnmount("works", form);
-
-  const resetForm = (partners: string[]) => {
-    vehicle.reset();
-    form.reset(createWorksDefaults(partners));
-  };
-
-  const onSubmit = (values: WorksFormValues) => {
+  const [catalog, setCatalog] = useState<WorkCatalog | null>();
+  useEffect(() => {
     if (!user) return;
-    const { date, time } = formatDateTime(new Date());
-    const { materialCount, kosyakAmount } = summarizeMaterials(values.materials);
-
-    setPreviousPartners(values.partners);
-    addWork({
-      id: createId(),
-      kind: "work",
-      date,
-      time,
-      employees: [user.employee, ...values.partners],
-      workName: values.work,
-      hasKosyak: values.materials.some((material) => material.kosyak),
-      amount: parseNumber(values.workPrice),
-      model: values.model,
-      plate: values.plate.trim(),
-      vin: values.vin.trim(),
-      materialCount,
-      kosyakAmount,
-    });
-    resetForm(values.partners);
-    notify("Работа сохранена в прототипе");
-  };
+    let active = true;
+    loadWorkCatalog(user).then(
+      (data) => {
+        if (active) setCatalog(data);
+      },
+      () => {
+        if (active) setCatalog(null);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [user]);
 
   return (
     <section aria-label="Работы">
       <MonthlySummary />
-      <FormProvider {...form}>
-        <form
-          noValidate
-          onSubmit={form.handleSubmit(onSubmit, (errors) => notify(getWorksToast(errors)))}
-        >
-          <VehicleCard vehicle={vehicle} />
-          <WorkCard />
-          <Card>
-            <SectionTitle icon={<PersonIcon />}>
-              <label htmlFor="partners">
-                Напарники
-                <RequiredMark required={workFields.partners.required} />
-              </label>
-            </SectionTitle>
-            <Controller
-              control={form.control}
-              name="partners"
-              render={({ field, fieldState }) => (
-                <SelectField
-                  {...workFields.partners}
-                  id="partners"
-                  placeholder="Выберите напарников"
-                  inputRef={field.ref}
-                  value={field.value}
-                  onChange={field.onChange}
-                  onBlur={field.onBlur}
-                  invalid={fieldState.invalid}
-                />
-              )}
-            />
-            <FieldError message={form.formState.errors.partners?.message} />
-          </Card>
-          <WorkMaterialsCard />
-          <div className="mt-1 grid grid-cols-2 gap-3">
-            <Button onClick={() => resetForm(previousPartners)}>Сбросить</Button>
-            <Button type="submit" variant="primary">
-              Сохранить
-            </Button>
-          </div>
-        </form>
-      </FormProvider>
+      {catalog === undefined && <p role="status">Загрузка справочников…</p>}
+      {catalog === null && <p role="alert">{ERROR_MESSAGES.DIRECTORIES_LOAD_FAILED}</p>}
+      {catalog && <WorksForm catalog={catalog} />}
     </section>
+  );
+}
+
+function WorksForm({ catalog }: { catalog: WorkCatalog }) {
+  const notify = useToastStore((state) => state.notify);
+  const addWork = useHistoryStore((state) => state.addWork);
+  const [defaultValues] = useState(() => readDraft("works", createWorksDefaults(catalog)));
+  const form = useForm<WorksFormValues>({
+    resolver: zodResolver(worksSchema(catalog)),
+    defaultValues,
+  });
+  const [group, partners] = useWatch({
+    control: form.control,
+    name: ["serviceGroup", "partners"],
+  });
+  useSaveDraftOnUnmount("works", form);
+
+  const resetForm = () => form.reset(createWorksDefaults(catalog));
+
+  const onSubmit = (values: WorksFormValues) => {
+    const now = new Date();
+    const record = workRecord(values, catalog, now);
+    const defects = record.materials.filter((item) => item.defectAtMasterExpense);
+    addWork({
+      id: record.recordID,
+      kind: "work",
+      ...formatDateTime(now),
+      employees: record.Master,
+      workName: record.Services,
+      hasKosyak: defects.length > 0,
+      amount: record.orderWorkCost ?? 0,
+      model: record.carBrandModel,
+      plate: record.plateNumber ?? "",
+      vin: record.vin ?? "",
+      materialCount: record.materials.length,
+      kosyakAmount: defects.reduce((sum, item) => sum + (item.materialCost ?? 0), 0),
+    });
+    console.log(record);
+    try {
+      savePartners(catalog, values.serviceGroup, values.partners);
+      notify("Работа сохранена в прототипе");
+    } catch {
+      notify("Работа сохранена, но не удалось запомнить напарников");
+    }
+    resetForm();
+  };
+
+  return (
+    <FormProvider {...form}>
+      <form
+        noValidate
+        onSubmit={form.handleSubmit(onSubmit, (errors) => notify(getWorksToast(errors)))}
+      >
+        <VehicleCard catalog={catalog} />
+        <WorkCard catalog={catalog} />
+        <PartnersCard catalog={catalog} group={group} />
+        {catalog.materialWriteOff && (
+          <WorkMaterialsCard options={catalog.materials(group, partners)} />
+        )}
+        <div className="mt-1 grid grid-cols-2 gap-3">
+          <Button onClick={resetForm}>Сбросить</Button>
+          <Button type="submit" variant="primary">
+            Сохранить
+          </Button>
+        </div>
+      </form>
+    </FormProvider>
   );
 }

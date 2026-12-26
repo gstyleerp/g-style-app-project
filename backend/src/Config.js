@@ -119,6 +119,7 @@ const CONFIG = Config_deepFreeze({
             { key: "bufferLimitsEnabled", type: "boolean" },
             { key: "bufferLimit", type: "decimal" },
             { key: "bufferAccumulated", type: "decimal" },
+            { key: "storageZone", type: "string" },
           ],
         },
         directoryMaterials: {

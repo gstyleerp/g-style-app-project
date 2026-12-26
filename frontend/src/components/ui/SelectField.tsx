@@ -25,6 +25,7 @@ type SelectFieldProps = CommonProps &
   (
     | {
         multiple?: false;
+        allowReselect?: boolean;
         value: string;
         onChange: (value: string) => void;
         onQueryChange?: (query: string | null) => void;
@@ -78,7 +79,7 @@ export function SelectField(props: SelectFieldProps) {
       else props.onChange(options.filter((item) => values.has(item)));
     } else {
       if (!option) clearValue();
-      else if (option !== props.value) props.onChange(option);
+      else if (props.allowReselect || option !== props.value) props.onChange(option);
       close();
     }
   }

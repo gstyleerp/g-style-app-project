@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "test": "node --test test/works.test.mjs",
     "dev": "vite",
     "dev:exec": "vite --mode exec",
     "build": "tsc && vite build",

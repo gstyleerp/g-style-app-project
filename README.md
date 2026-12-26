@@ -93,7 +93,7 @@ cd ../backend && npm install
 | `npm run deploy:front` | Собирает фронтенд и публикует его на GitHub Pages |
 | `npm run version:front` | Сравнивает версии в локальной сборке и на GitHub Pages без пересборки |
 | `npm test` | Запускает локальные тесты бэкенда |
-| `npm run check` | Запускает тесты бэкенда и, если они прошли, сборку фронтенда. Ничего не публикует |
+| `npm run check` | Запускает тесты бэкенда и формы «Работы», затем сборку фронтенда. Ничего не публикует |
 | `npm run login` | Авторизует clasp через Google |
 | `npm run push` | Загружает код бэкенда в HEAD (`/dev`) |
 | `npm run deploy` | **Обновляет production-деплой** бэкенда (`/exec`) |
@@ -212,8 +212,9 @@ npm run deployments                 # список деплоев и их ID
 | 6 | `directoryEmployees`, `directoryStock` |
 
 Для сотрудников стартовая строка применяется до фильтрации по статусу «Работает». В серверном кэше
-11 полей без должности, включая исходный `accessToken`. В ответах API у сотрудников и в `user`
-только 10 полей: `accessToken` исключается перед отправкой.
+12 полей без должности, включая исходный `accessToken`. В ответах API у сотрудников и в `user`
+только 11 полей: `accessToken` исключается перед отправкой.
+В массиве «МОБИЛЬНЫЙ» для сотрудников после `bufferAccumulated` должен идти столбец `storageZone`.
 Для «МОЙКИ» (`directoryCarWash`) используется только `G2:I11` исходного листа. Строки 2–3 — заголовки,
 в строках 4–11 поле `carWashRequiredService` берётся из G (объединение G:H), а `orderLimit` — из I.
 Этот блок кэшируется так же, как остальные справочники, независимо от ширины диапазона в реестре.
@@ -225,7 +226,7 @@ Sheets: формат ячейки должен показывать нужную
 
 | Справочник | Поля по типам |
 |---|---|
-| `directoryEmployees` | **string:** employee, gmail, status · **boolean:** accessEnabled, showWorkVolume, materialWriteOff, bufferLimitsEnabled · **integer:** historyDays · **decimal:** bufferLimit, bufferAccumulated |
+| `directoryEmployees` | **string:** employee, gmail, status, storageZone · **boolean:** accessEnabled, showWorkVolume, materialWriteOff, bufferLimitsEnabled · **integer:** historyDays · **decimal:** bufferLimit, bufferAccumulated |
 | `directoryMaterials` | **string:** ServiceGroup, materialName, TMCType, writeOffType · **decimal:** minStockLimit, maxStockLimit, soundproofingRetail · **boolean:** useBuffer |
 | `directorySkillsMatrix` | **boolean:** masterWriteOff, defectEnabled · **string:** ServiceGroup, Services, employee · **percent:** skillPercent, plannedCarWashMargin · **decimal:** carWasherSalary, carWashMaterialsCost |
 | `directoryCarModels` | **string:** carBrandModel |
@@ -297,13 +298,13 @@ frontend/src/
   components/layout/   AppLayout, TopBar, BottomNav, Toast
   components/ui/       Card, FormField (+ красная ошибка под полем), TextInput, SelectField, Button …
   features/            auth, works, advance, history, materials (общий блок материалов)
-  mocks/               демо-данные из эскиза (автомобили, сотрудники, каталог, история)
+  mocks/               демо-данные из эскиза (автомобили для истории, каталог авансов, история)
   store/               Zustand: история и итог за месяц, пользователь, тост
   hooks/ utils/ types/
 ```
 
 - Формы: React Hook Form + Zod (`zodResolver`). Ошибки показываются тостом (тексты эскиза) и красной подписью под полем.
-- Профиль сотрудника берётся из API. Списки в формах, история и сохранение операций пока демонстрационные.
+- Профиль сотрудника берётся из API. «Работы» использует синхронизированные справочники из IndexedDB. Сохранение работ локальное: объект для единого реестра выводится в консоль, напарники запоминаются по пользователю и группе работ. История и списки авансов пока демонстрационные.
 - Цвета и размеры повторяют эскиз; для эскизного `@media (max-width:360px)` задан вариант Tailwind `narrow:` (стандартный `max-[360px]` строго «меньше»).
 - GitHub Pages: при сборке создаётся `404.html` (`vite.spa-fallback.ts`), который возвращает прямые ссылки на `/history`, `/advance` в SPA вместе с query и hash.
 
@@ -319,7 +320,8 @@ frontend/src/
 
 Вход и восстановление сессии выполняются через POST `syncDirectories` с таймаутом 20 секунд.
 В IndexedDB (`g-style-directories`, хранилище `directories`) массивы записываются под ключами
-справочников, метки — под `timestamp:<ключ справочника>` в той же транзакции.
+справочников, метки — под `timestamp:<ключ справочника>` в той же транзакции. Для сотрудников используется метка
+`timestamp:directoryEmployees:v2`, чтобы повторно загрузить данные со складской зоной.
 При повторном запуске передаются только локальные метки. При ошибке сети или сервера можно
 повторить запрос без потери сессии. Выход и `UNAUTHORIZED` очищают ключ и кеш справочников.
 
@@ -328,7 +330,8 @@ frontend/src/
 Типизированные настройки находятся в [fields.ts](frontend/src/config/fields.ts).
 `required` управляет звёздочкой и проверкой при сохранении. Для пары Гос № / VIN правило
 `vehicle.required` означает «хотя бы одно». Валюта проверяется при вводе суммы, поля
-материала — только в начатой строке. `allowCustomValue` разрешает собственное значение
+материала в «Авансе» — только в начатой строке. В «Работах» при `materialWriteOff = true`
+обязательны все добавленные строки (от 1 до 10); количество проверяется по сумме для каждой партии. `allowCustomValue` разрешает собственное значение
 вместо варианта из списка (по умолчанию только для Гос № и VIN).
 `clearable` разрешает очистить выбор независимо от обязательности. При очистке пользователем
 `SelectField` вызывает `onChange` с пустой строкой или массивом, затем необязательный

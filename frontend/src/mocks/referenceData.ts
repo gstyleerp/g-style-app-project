@@ -8,29 +8,6 @@ export const cars: Car[] = [
   { plate: "AA 1234 BB", vin: "WVWZZZ1JZXW000001", model: "Volkswagen Golf" },
 ];
 
-export const models: string[] = [
-  ...new Set([
-    ...cars.map((car) => car.model),
-    "Toyota Camry",
-    "BMW X5",
-    "Mercedes-Benz E-Class",
-  ]),
-];
-
-export const employees = ["Иванов", "Петров", "Сидоров", "Иван"];
-
-export const works = [
-  "Антигравийка",
-  "Антидождь",
-  "Виниловые цветные плёнки",
-  "Мойка",
-  "Комплексная мойка",
-];
-
-export const washWorks = ["Мойка", "Комплексная мойка"];
-
-export const washGroups = ["Антигравийные плёнки", "Детейлинг", "Виниловые плёнки"];
-
 export const currencies = ["MDL", "EUR", "USD"];
 
 export const catalog: CatalogMaterial[] = [

@@ -2,15 +2,7 @@ import type { AdvanceFormValues } from "../features/advance/advanceSchema";
 import type { AuthFormValues } from "../features/auth/authSchema";
 import type { MaterialDraft } from "../features/materials/materialSchema";
 import type { WorksFormValues } from "../features/works/worksSchema";
-import {
-  cars,
-  catalog,
-  currencies,
-  employees,
-  models,
-  washGroups,
-  works,
-} from "../mocks/referenceData";
+import { catalog, currencies } from "../mocks/referenceData";
 
 interface FieldSettings {
   required: boolean;
@@ -33,45 +25,30 @@ export const authFields: Fields<AuthFormValues> = {
   accessToken: { required: true },
 };
 
-type WorkChoices = "plate" | "vin" | "model" | "work" | "washGroup" | "washEmployee";
+const requiredChoice = { required: true, clearable: true, allowCustomValue: false };
+const vehicleId = { required: false, clearable: true, allowCustomValue: true };
 
-export const workFields: Fields<WorksFormValues, WorkChoices> & {
-  vehicle: FieldSettings;
-  partners: ListSettings & { multiple: true };
-} = {
-  // Требование к паре: достаточно любого одного идентификатора.
+export const workFields = {
   vehicle: { required: true },
-  plate: {
-    required: false,
-    clearable: true,
-    allowCustomValue: true,
-    options: cars.map((car) => car.plate),
-  },
-  vin: {
-    required: false,
-    clearable: true,
-    allowCustomValue: true,
-    options: cars.map((car) => car.vin),
-  },
-  model: { required: true, clearable: true, allowCustomValue: false, options: models },
-  work: { required: true, clearable: true, allowCustomValue: false, options: works },
-  washGroup: {
-    required: false,
-    clearable: true,
-    allowCustomValue: false,
-    options: washGroups,
-  },
-  washEmployee: {
-    required: false,
-    clearable: true,
-    allowCustomValue: false,
-    options: employees,
-  },
-  workPrice: { required: true },
+  plate: vehicleId,
+  vin: vehicleId,
+  model: requiredChoice,
+  work: requiredChoice,
+  serviceGroup: requiredChoice,
+  washGroup: requiredChoice,
+  washEmployee: requiredChoice,
+  workPrice: { required: false },
   workComment: { required: false },
-  partners: { required: false, clearable: true, multiple: true, options: employees },
-  materials: { required: false },
-};
+  partners: { required: false, clearable: true, multiple: true },
+  materials: { required: true },
+} as const satisfies Record<
+  keyof Omit<WorksFormValues, "regularPartners"> | "vehicle",
+  FieldSettings & {
+    allowCustomValue?: boolean;
+    clearable?: boolean;
+    multiple?: boolean;
+  }
+>;
 
 export const advanceFields: Fields<AdvanceFormValues, "currency"> = {
   cash: { required: false },

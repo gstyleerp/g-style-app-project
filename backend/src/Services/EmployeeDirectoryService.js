@@ -56,6 +56,13 @@ function EmployeeDirectoryService_getData(entry, dataStartRow) {
     const plan = EmployeeDirectoryService_parseDescriptor(descriptor, headers, config);
     const selectedHeaders = plan.columns.map(column => String(headers[column - 1] ?? ''));
 
+    // The old layout with a job title also had 12 columns, but shifted the status.
+    const fields = CONFIG.DIRECTORIES.SYNC.SCHEMAS.directoryEmployees.FIELDS;
+    if (plan.columns.length === fields.length &&
+        plan.columns[fields.findIndex(field => field.key === 'status')] !== plan.statusColumn) {
+      throw new Error(CONFIG.ERRORS.DIRECTORIES.INVALID_STATUS_COLUMN(config.STATUS_KEY));
+    }
+
     // Reading starts at the first array row so that ranges also work on a sheet
     // that has headers only. Headers are dropped during filtering.
     const addresses = plan.ranges.map(range =>
